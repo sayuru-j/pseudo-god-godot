@@ -34,6 +34,9 @@ var animation_override := ""
 var animation_loop := false
 var avatar: Node3D
 var player: AnimationPlayer
+var _avatar_model: Node3D
+var _avatar_skeleton: Skeleton3D
+var _foot_bones: Array[int] = []
 var season := "auto"
 var light_hour := -1.0
 var atmosphere: Environment
@@ -157,21 +160,28 @@ func _ready() -> void:
 	_motes.material_override = _mote_material
 	_motes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_motes)
-	avatar = MAN_MODEL.instantiate()
+	avatar = Node3D.new()
 	add_child(avatar)
 	avatar.name = "Man"
-	avatar.scale = Vector3.ONE * 1.14
-	player = avatar.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	_avatar_model = MAN_MODEL.instantiate()
+	avatar.add_child(_avatar_model)
+	_avatar_model.scale = Vector3.ONE * 1.14
+	player = _avatar_model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if player != null:
+		player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	_prepare_animations()
 	torch = OmniLight3D.new()
-	var skeleton := avatar.find_child("*Skeleton*", true, false) as Skeleton3D
+	var skeleton := _avatar_model.find_child("*Skeleton*", true, false) as Skeleton3D
+	_avatar_skeleton = skeleton
 	if skeleton != null:
 		for index in range(skeleton.get_bone_count()):
+			var bone_name := String(skeleton.get_bone_name(index))
+			if bone_name.ends_with("LeftFoot") or bone_name.ends_with("RightFoot") or bone_name.ends_with("LeftToeBase") or bone_name.ends_with("RightToeBase"):
+				_foot_bones.append(index)
 			if skeleton.get_bone_name(index).ends_with("RightHand"):
 				_hand = BoneAttachment3D.new()
 				skeleton.add_child(_hand)
 				_hand.bone_idx = index
-				break
 	var handle := MeshInstance3D.new()
 	var shaft := CylinderMesh.new()
 	shaft.height = 0.58
@@ -682,6 +692,21 @@ func configure(settings: Dictionary) -> void:
 	show_collision = settings.get("collision", false)
 
 
+func _ground_avatar() -> void:
+	if _avatar_skeleton == null or _foot_bones.is_empty():
+		return
+	# Measure the current pose without the previous frame's correction.
+	_avatar_model.position.y = 0.0
+	_avatar_skeleton.force_update_all_bone_transforms()
+	var correction := -INF
+	for bone in _foot_bones:
+		var point := to_local(_avatar_skeleton.global_transform * _avatar_skeleton.get_bone_global_pose(bone).origin)
+		# The ankle sits above the sole; the toe joint is close to the ground.
+		var sole_offset := 0.09 if String(_avatar_skeleton.get_bone_name(bone)).ends_with("Foot") else 0.01
+		correction = maxf(correction, surface_y(point.x, point.z) - point.y + sole_offset)
+	_avatar_model.position.y = correction
+
+
 func update_view(state: Dictionary, dt: float, motion := true, speed := 1.0) -> void:
 	if state.is_empty() or world_size == 0:
 		return
@@ -691,6 +716,7 @@ func update_view(state: Dictionary, dt: float, motion := true, speed := 1.0) -> 
 		avatar.position = point
 	elif motion:
 		avatar.position = avatar.position.move_toward(point, dt * maxf(1.22, speed * 0.98))
+	avatar.position.y = surface_y(avatar.position.x, avatar.position.z)
 	if state.has("yaw"):
 		avatar.rotation.y = lerp_angle(avatar.rotation.y, float(state.yaw), 1.0 - exp(-dt * 16.0))
 	elif delta.length_squared() > 0.013:
@@ -699,9 +725,6 @@ func update_view(state: Dictionary, dt: float, motion := true, speed := 1.0) -> 
 	_terrain.material_override.set_shader_parameter("actor", avatar.position)
 	_terrain.material_override.set_shader_parameter("actor_shadow", 1.0 if show_avatar else 0.0)
 	torch.visible = show_avatar and state.get("torch", false)
-	if torch.visible:
-		var hand := _hand.global_position if _hand else avatar.global_position + Vector3.UP * 0.82
-		torch.global_position = hand + Vector3.UP * 0.45
 	if player != null:
 		var key := _animation_for(state, delta.length())
 		if key != _current_animation and player.has_animation(key):
@@ -714,6 +737,11 @@ func update_view(state: Dictionary, dt: float, motion := true, speed := 1.0) -> 
 				playback_speed = clip.length / 2.0
 			player.play(key, 0.15, playback_speed)
 		player.speed_scale = 1.0 if motion else 0.0
+		player.advance(dt)
+	_ground_avatar()
+	if torch.visible:
+		var hand := _hand.global_position if _hand else avatar.global_position + Vector3.UP * 0.82
+		torch.global_position = hand + Vector3.UP * 0.45
 	if follow:
 		_target = avatar.position + Vector3.UP * 0.48
 		focus = focus.lerp(_target, 1.0 - exp(-dt * 6.5))
