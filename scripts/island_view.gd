@@ -37,6 +37,7 @@ var player: AnimationPlayer
 var _avatar_model: Node3D
 var _avatar_skeleton: Skeleton3D
 var _foot_bones: Array[int] = []
+var _grounding_reset := true
 var season := "auto"
 var light_hour := -1.0
 var atmosphere: Environment
@@ -216,6 +217,7 @@ func set_grid(grid: Dictionary, reset_camera := false) -> void:
 		imported_grid = grid
 		world_size = int(grid.size)
 		_rebuild_terrain()
+		_grounding_reset = true
 		_motes.position.x = -1000.0
 		_rebuild_grass()
 		if reset_camera:
@@ -692,10 +694,11 @@ func configure(settings: Dictionary) -> void:
 	show_collision = settings.get("collision", false)
 
 
-func _ground_avatar() -> void:
+func _ground_avatar(dt: float, reset: bool) -> void:
 	if _avatar_skeleton == null or _foot_bones.is_empty():
 		return
 	# Measure the current pose without the previous frame's correction.
+	var previous := _avatar_model.position.y
 	_avatar_model.position.y = 0.0
 	_avatar_skeleton.force_update_all_bone_transforms()
 	var correction := -INF
@@ -704,7 +707,14 @@ func _ground_avatar() -> void:
 		# The ankle sits above the sole; the toe joint is close to the ground.
 		var sole_offset := 0.09 if String(_avatar_skeleton.get_bone_name(bone)).ends_with("Foot") else 0.01
 		correction = maxf(correction, surface_y(point.x, point.z) - point.y + sole_offset)
-	_avatar_model.position.y = correction
+	if reset:
+		_avatar_model.position.y = correction
+	else:
+		# Respond quickly to rising ground, and settle more gently when it falls.
+		var rate := 24.0 if correction > previous else 8.0
+		var smoothed := lerpf(previous, correction, 1.0 - exp(-rate * maxf(dt, 0.0)))
+		# Limit penetration while allowing small animation and terrain variations.
+		_avatar_model.position.y = maxf(smoothed, correction - 0.025)
 
 
 func update_view(state: Dictionary, dt: float, motion := true, speed := 1.0) -> void:
@@ -712,11 +722,21 @@ func update_view(state: Dictionary, dt: float, motion := true, speed := 1.0) -> 
 		return
 	var point := tile_position(float(state.x), float(state.y))
 	var delta := point - avatar.position
-	if state.has("yaw") or delta.length() > 5.0:
-		avatar.position = point
+	delta.y = 0.0
+	var reset_grounding := _grounding_reset or delta.length() > 5.0
+	if state.has("yaw") or reset_grounding:
+		avatar.position.x = point.x
+		avatar.position.z = point.z
 	elif motion:
-		avatar.position = avatar.position.move_toward(point, dt * maxf(1.22, speed * 0.98))
-	avatar.position.y = surface_y(avatar.position.x, avatar.position.z)
+		var horizontal := Vector2(avatar.position.x, avatar.position.z).move_toward(Vector2(point.x, point.z), dt * maxf(1.22, speed * 0.98))
+		avatar.position.x = horizontal.x
+		avatar.position.z = horizontal.y
+	var terrain_height := surface_y(avatar.position.x, avatar.position.z)
+	if reset_grounding:
+		avatar.position.y = terrain_height
+	else:
+		var terrain_rate := 18.0 if terrain_height > avatar.position.y else 8.0
+		avatar.position.y = lerpf(avatar.position.y, terrain_height, 1.0 - exp(-terrain_rate * maxf(dt, 0.0)))
 	if state.has("yaw"):
 		avatar.rotation.y = lerp_angle(avatar.rotation.y, float(state.yaw), 1.0 - exp(-dt * 16.0))
 	elif delta.length_squared() > 0.013:
@@ -738,7 +758,8 @@ func update_view(state: Dictionary, dt: float, motion := true, speed := 1.0) -> 
 			player.play(key, 0.15, playback_speed)
 		player.speed_scale = 1.0 if motion else 0.0
 		player.advance(dt)
-	_ground_avatar()
+	_ground_avatar(dt, reset_grounding)
+	_grounding_reset = false
 	if torch.visible:
 		var hand := _hand.global_position if _hand else avatar.global_position + Vector3.UP * 0.82
 		torch.global_position = hand + Vector3.UP * 0.45
