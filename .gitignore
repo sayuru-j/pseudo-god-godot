@@ -1,0 +1,25 @@
+# Godot editor cache and generated translations
+.godot/
+*.translation
+
+# Exported builds and local export credentials
+exports/
+export_credentials.cfg
+
+# Local editor settings and build artifacts
+.vs/
+.vscode/
+.idea/
+*.user
+*.lib
+*.pdb
+~island_simulation.*
+
+# Dependencies and local logs
+node_modules/
+*.log
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
