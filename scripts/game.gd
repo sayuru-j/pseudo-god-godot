@@ -58,6 +58,7 @@ var _pan_active := false
 var _system_status: Label
 var _item_label: Label
 var _item_label_time := 0.0
+var _loading := false
 
 
 func _ready() -> void:
@@ -244,6 +245,33 @@ func start_session(options: Dictionary, keep_view := false, introduce := false) 
 	for event in response.get("events", []):
 		_present_event(event, false)
 	return true
+
+
+func _load_from_menu(action: Callable) -> void:
+	if _loading:
+		return
+	_loading = true
+	var overlay := ColorRect.new()
+	overlay.color = Color(0.035, 0.05, 0.035, 0.96)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	ui.fill(root_ui, overlay)
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.fill(overlay, center)
+	var message := ui.column(8)
+	center.add_child(message)
+	var heading := ui.label("Loading", 36, UiFactory.GOLD, true)
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	message.add_child(heading)
+	var detail := ui.label("Preparing your world…", 20, UiFactory.MUTED)
+	detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	message.add_child(detail)
+	# Let the overlay reach the screen before the synchronous world build starts.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	action.call()
+	overlay.queue_free()
+	_loading = false
 
 
 func open_story(id: String, introduce := true) -> void:
@@ -502,7 +530,7 @@ func _title_menu() -> void:
 	menu.add_child(rule)
 	if FileAccess.file_exists(AUTO_SAVE):
 		menu.add_child(_menu_button("Continue", func(): load_save(AUTO_SAVE)))
-	menu.add_child(_menu_button("Play (Manual)", func(): start_session({"mode": "manual"})))
+	menu.add_child(_menu_button("Play (Manual)", func(): _load_from_menu(func(): start_session({"mode": "manual"}))))
 	menu.add_child(_menu_button("Play (A.I.)", _story_menu))
 	menu.add_child(_menu_button("Map Editor", _editor_menu))
 	menu.add_child(_menu_button("Options", show_options))
@@ -541,7 +569,7 @@ func _story_menu() -> void:
 	var content := make_modal("stories", "Play (A.I.)", 460)
 	for story in _stories():
 		var id := str(story.id)
-		content.add_child(_menu_option(str(story.title), func(): open_story(id)))
+		content.add_child(_menu_option(str(story.title), func(): _load_from_menu(func(): open_story(id))))
 		var description := ui.label(str(story.get("description", "")), 19, UiFactory.MUTED)
 		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		content.add_child(description)
@@ -554,7 +582,7 @@ func _story_menu() -> void:
 	row.add_child(seed)
 	row.add_child(_menu_option("Random", func(): seed.value = randi()))
 	content.add_child(row)
-	content.add_child(_menu_option("Start Adventure", func(): start_session({"mode": "adventure", "seed": _menu_seed})))
+	content.add_child(_menu_option("Start Adventure", func(): _load_from_menu(func(): start_session({"mode": "adventure", "seed": _menu_seed}))))
 	content.add_child(_menu_option("Back", _title_menu))
 
 
@@ -749,6 +777,9 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _loading:
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if _shortcut(event):
 			get_viewport().set_input_as_handled()
