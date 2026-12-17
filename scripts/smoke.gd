@@ -107,6 +107,14 @@ func run(game: Node) -> void:
 			_check(game._opening_scene and not game.hud.visible, "Keep the opening scene active between lines")
 	game._sync_scene_presentation()
 	_check(not game._opening_scene and not game.island.lock_avatar_position and game.hud.visible and game.hud._subtitle.get_parent() == game.hud, "Restore HUD and movement after all four opening lines")
+	game._present_event({"kind": "episodeCue", "label": "horizon"}, false)
+	var distant: MeshInstance3D = game.island._horizon_island
+	var camera: Camera3D = game.island.camera
+	var screen_point: Vector2 = camera.unproject_position(distant.global_position + Vector3.UP * 2.0)
+	var viewport_size: Vector2 = camera.get_viewport().get_visible_rect().size
+	_check(distant.visible and not camera.is_position_behind(distant.global_position) and Rect2(Vector2.ZERO, viewport_size).has_point(screen_point), "Reveal the distant island in the final camera view")
+	game.island.hide_horizon_island()
+	_check(not distant.visible, "Hide the distant island after the story")
 	await game.get_tree().create_timer(0.1).timeout
 	game.editor.open_blank(16)
 	_check(game.mode == "editor" and int(game.editor.map.size) == 16, "Open native Map Editor")

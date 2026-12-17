@@ -88,8 +88,8 @@ func start(mode: String, title: String) -> void:
 	_pause = _action_button("Pause", func(): game.time_paused = not game.time_paused)
 	_pause.text = "Pause"
 	time_controls.add_child(_pause)
+	time_controls.add_child(ui.label("|", 20, UiFactory.MUTED))
 	if mode == "manual":
-		time_controls.add_child(ui.label("|", 20, UiFactory.MUTED))
 		var skip: Button = _action_button("Skip", func(): game.interact("skip"))
 		skip.text = "Skip"
 		skip.tooltip_text = "Skip time"
@@ -97,8 +97,9 @@ func start(mode: String, title: String) -> void:
 		_speed = null
 	else:
 		_speed = ui.option(["1×", "2×", "10×", "50×", "200×"], 0, func(index: int): game.speed = game.SPEEDS[index])
+		_speed.custom_minimum_size.x = 90
 		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
-			_speed.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+			_speed.add_theme_stylebox_override(state, ui.box(Color.TRANSPARENT, Color.TRANSPARENT, 0, 8, 2))
 		time_controls.add_child(_speed)
 	clock_column.add_child(time_controls)
 	ui.dock(self, clock_column, PRESET_CENTER_TOP, 0, 18)

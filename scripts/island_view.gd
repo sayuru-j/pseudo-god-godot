@@ -56,6 +56,7 @@ var torch: OmniLight3D
 var _hand: BoneAttachment3D
 
 var _terrain: MeshInstance3D
+var _horizon_island: MeshInstance3D
 var _props: Node3D
 var _overlay: MeshInstance3D
 var _marker: MeshInstance3D
@@ -889,6 +890,54 @@ func force_animation(key: String, looping := false, playback_speed := 1.0) -> vo
 	animation_loop = looping
 	animation_playback_speed = playback_speed
 	_current_animation = ""
+
+
+func _horizon_vertex(x: int, z: int) -> Vector3:
+	var px := (float(x) / 32.0 * 2.0 - 1.0) * 16.0
+	var pz := (float(z) / 20.0 * 2.0 - 1.0) * 10.0
+	var radius := Vector2(px / 16.0, pz / 10.0).length()
+	var irregularity := 0.07 * sin(px * 0.55 + pz * 0.31) + 0.04 * sin(pz * 0.8 - px * 0.23)
+	var land := maxf(0.0, 1.0 - radius + irregularity)
+	var height := pow(land, 1.35) * (4.2 + 0.8 * sin(px * 0.22 + pz * 0.28)) - 0.12
+	return Vector3(px, height, pz)
+
+
+func show_horizon_island() -> void:
+	if _horizon_island == null:
+		var material := StandardMaterial3D.new()
+		material.vertex_color_use_as_albedo = true
+		material.roughness = 1.0
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for z in range(20):
+			for x in range(32):
+				for point in [_horizon_vertex(x, z), _horizon_vertex(x, z + 1), _horizon_vertex(x + 1, z), _horizon_vertex(x + 1, z), _horizon_vertex(x, z + 1), _horizon_vertex(x + 1, z + 1)]:
+					surface.set_color(Color("b49d76").lerp(Color("526a55"), smoothstep(0.0, 1.4, point.y)))
+					surface.add_vertex(point)
+		surface.generate_normals()
+		_horizon_island = MeshInstance3D.new()
+		_horizon_island.name = "DistantIsland"
+		_horizon_island.mesh = surface.commit()
+		_horizon_island.material_override = material
+		_horizon_island.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_horizon_island)
+	var direction := Vector3(-sin(deg_to_rad(165.0)), 0.0, -cos(deg_to_rad(165.0)))
+	_horizon_island.position = avatar.position + direction * 95.0
+	_horizon_island.position.y = WATER_Y
+	_horizon_island.rotation.y = atan2(direction.x, direction.z)
+	_horizon_island.show()
+	follow = false
+	orbit = false
+	heading = deg_to_rad(165.0)
+	pitch = 0.12
+	zoom = 17.0
+	focus = avatar.position + direction * 8.0 + Vector3.UP * 1.5
+	_update_camera(0.0, true)
+
+
+func hide_horizon_island() -> void:
+	if _horizon_island != null:
+		_horizon_island.hide()
 
 
 func camera_direction(input: Vector2) -> Vector2:

@@ -193,6 +193,7 @@ func show_title(load_backdrop := false) -> void:
 	audio.set_speed(1.0)
 	audio.scene_mode("menu")
 	island.show_avatar = false
+	island.hide_horizon_island()
 	island.follow = false
 	island.orbit = true
 	if load_backdrop or island.world_size == 0:
@@ -215,6 +216,7 @@ func start_session(options: Dictionary, keep_view := false, introduce := false) 
 	if response.has("error"):
 		return false
 	_cancel_dialogue()
+	island.hide_horizon_island()
 	close_modal()
 	mode = String(options.mode)
 	_opening_scene = mode == "story" and options.get("id", "") == "episode-1" and not options.has("save")
@@ -458,8 +460,7 @@ func _present_event(event: Dictionary, add_to_log := true) -> void:
 				"closeBag": hud.show_dock("")
 				"dawn": audio.effect("sounds/ambience/episode_dawn_call.wav")
 				"horizon":
-					island.heading = deg_to_rad(165.0)
-					island.zoom = 17.0
+					island.show_horizon_island()
 			if _dialogue.is_empty():
 				island.force_animation(_episode_pose, _episode_pose == "feelCold")
 
@@ -897,10 +898,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag and _touches.size() == 2 and _touches.has(event.index):
 		var other: Vector2 = _touches[1 - event.index] if _touches.has(1 - event.index) else event.position
 		var before := other.distance_to(_touches[event.index])
-		island.zoom = clampf(island.zoom * maxf(0.7, before / maxf(1, other.distance_to(event.position))), 4, 35 if mode == "manual" else 170)
+		island.zoom = clampf(island.zoom * maxf(0.7, before / maxf(1, other.distance_to(event.position))), 4.0, _zoom_limit())
 		_touches[event.index] = event.position
 	elif event is InputEventMagnifyGesture:
-		island.zoom = clampf(island.zoom / event.factor, 4, 35 if mode == "manual" else 170)
+		island.zoom = clampf(island.zoom / event.factor, 4.0, _zoom_limit())
+
+
+func _zoom_limit() -> float:
+	return 170.0 if mode == "editor" else 35.0
 
 
 func _shortcut(event: InputEventKey) -> bool:
@@ -952,7 +957,7 @@ func _mouse_button(event: InputEventMouseButton) -> void:
 			editor.end_stroke()
 		return
 	if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-		island.zoom = clampf(island.zoom * (0.89 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.12), 4.0, 35.0 if mode == "manual" else 170.0)
+		island.zoom = clampf(island.zoom * (0.89 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.12), 4.0, _zoom_limit())
 	elif event.button_index == MOUSE_BUTTON_RIGHT and mode == "manual":
 		_set_destination(event.position, event.double_click)
 	elif event.button_index == MOUSE_BUTTON_LEFT:
