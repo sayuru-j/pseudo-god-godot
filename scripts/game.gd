@@ -66,6 +66,7 @@ func _ready() -> void:
 	root_ui.theme = ui.theme
 	root_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_ui.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	layer.add_child(root_ui)
 	hud = Hud.new()
 	hud.setup(self)
@@ -473,11 +474,7 @@ func make_modal(id: String, title: String, width := 390, dim := true) -> VBoxCon
 	return content
 
 
-func _title_menu() -> void:
-	close_modal()
-	screen = "title"
-	modal = Control.new()
-	ui.fill(root_ui, modal)
+func _menu_backdrop() -> void:
 	var wash := TextureRect.new()
 	var gradient := Gradient.new()
 	gradient.colors = PackedColorArray([Color(0.035, 0.051, 0.036, 0.94), Color(0.055, 0.074, 0.050, 0.68), Color(0.04, 0.05, 0.04, 0.04)])
@@ -490,11 +487,18 @@ func _title_menu() -> void:
 	wash.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.fill(modal, wash)
+
+
+func _title_menu() -> void:
+	close_modal()
+	screen = "title"
+	modal = Control.new()
+	ui.fill(root_ui, modal)
+	_menu_backdrop()
 	var menu := ui.column(7)
 	menu.custom_minimum_size.x = 380
 	ui.dock(modal, menu, Control.PRESET_CENTER_LEFT, 66, 0)
-	menu.add_child(ui.image("logo.png", Vector2(100, 75)))
-	var title := ui.label("Tales of the\nPseudo God", 57, UiFactory.GOLD, true)
+	var title := ui.label("Pseudo God", 57, UiFactory.GOLD, true)
 	title.add_theme_constant_override("line_spacing", -13)
 	menu.add_child(title)
 	var rule := HSeparator.new()
@@ -511,19 +515,25 @@ func _title_menu() -> void:
 	menu.add_child(_menu_button("Options", show_options))
 	menu.add_child(_menu_button("Quit", get_tree().quit))
 	var tools := ui.row()
-	tools.add_child(ui.button("Load Save…", func(): select_file("Open saved game", FileDialog.FILE_MODE_OPEN_FILE, "*.json ; Saved game", load_save)))
-	tools.add_child(ui.button("Recorder", recorder.open))
+	var load_button := _menu_button("Load Save…", func(): select_file("Open saved game", FileDialog.FILE_MODE_OPEN_FILE, "*.json ; Saved game", load_save))
+	load_button.text = "Load Save…"
+	load_button.add_theme_font_size_override("font_size", 20)
+	load_button.custom_minimum_size.y = 33
+	tools.add_child(load_button)
 	menu.add_child(tools)
 	var caption := ui.label("WASD  Move     •     Wheel  Zoom     •     R  Recorder", 16, UiFactory.MUTED)
 	ui.dock(modal, caption, Control.PRESET_BOTTOM_LEFT, 66, 28)
 
 
 func _menu_button(text: String, callback: Callable) -> Button:
-	var button := ui.button(text, callback)
+	var button := ui.button("◆  " + text, callback)
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.add_theme_font_size_override("font_size", 27)
 	button.custom_minimum_size.y = 37
-	button.add_theme_stylebox_override("normal", ui.box(Color(0.13, 0.16, 0.12, 0.29), Color.TRANSPARENT, 3, 10, 2))
+	var transparent := ui.box(Color.TRANSPARENT, Color.TRANSPARENT, 0, 0, 2)
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		button.add_theme_stylebox_override(state, transparent)
+	button.add_theme_stylebox_override("focus", ui.box(Color.TRANSPARENT, UiFactory.GOLD, 2, 0, 2))
 	return button
 
 
@@ -608,16 +618,25 @@ func show_options() -> void:
 
 
 func show_pause() -> void:
-	var content := make_modal("pause", "Paused", 300)
+	close_modal()
+	screen = "pause"
+	modal = Control.new()
+	modal.mouse_filter = Control.MOUSE_FILTER_STOP
+	ui.fill(root_ui, modal)
+	_menu_backdrop()
+	var content := ui.column(7)
+	content.custom_minimum_size.x = 380
+	ui.dock(modal, content, Control.PRESET_CENTER_LEFT, 66, 0)
 	hud.hide()
-	content.add_child(ui.button("Resume", close_modal, "", true))
+	content.add_child(ui.label("Exit", 20, UiFactory.MUTED))
+	content.add_child(_menu_button("Resume", close_modal))
 	if editor.testing:
-		content.add_child(ui.button("Back to Map Editor", editor.return_to_editor))
+		content.add_child(_menu_button("Back to Map Editor", editor.return_to_editor))
 	elif mode != "editor":
-		content.add_child(ui.button("Restart", func(): start_session(launch, false, mode == "story")))
-		content.add_child(ui.button("Save Game…", export_save))
-	content.add_child(ui.button("Options", show_options))
-	content.add_child(ui.button("Main Menu", show_title))
+		content.add_child(_menu_button("Restart", func(): start_session(launch, false, mode == "story")))
+		content.add_child(_menu_button("Save Game…", export_save))
+	content.add_child(_menu_button("Options", show_options))
+	content.add_child(_menu_button("Go to Main Menu", show_title))
 
 
 func _show_genesis() -> void:
@@ -658,7 +677,7 @@ func export_save() -> void:
 	select_file("Save game", FileDialog.FILE_MODE_SAVE_FILE, "*.json ; Saved game", func(path: String):
 		var envelope := _save_envelope()
 		if not envelope.is_empty() and write_json(path, envelope):
-			notice("Saved %s" % path.get_file()), "tales-of-the-pseudo-god.json")
+			notice("Saved %s" % path.get_file()), "pseudo-god.json")
 
 
 func load_save(path: String) -> void:

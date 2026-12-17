@@ -1,4 +1,4 @@
-# Tales of the Pseudo God — Godot
+# Pseudo God — Godot
 
 Import `project.godot` in the standard **Godot 4.8** editor and press **F6** from `scenes/game.tscn` or **F5** from anywhere in the project. The included simulation libraries target Windows and Linux on x86-64. The project runs independently of the browser build, Node.js, and .NET.
 

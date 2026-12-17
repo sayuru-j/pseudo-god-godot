@@ -10,7 +10,7 @@ config_version=5
 
 [application]
 
-config/name="Tales of the Pseudo God"
+config/name="Pseudo God"
 run/main_scene="res://scenes/game.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://assets/ui/logo.png"

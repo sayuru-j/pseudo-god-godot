@@ -66,19 +66,29 @@ func start(mode: String, title: String) -> void:
 	clock_column.add_child(_headline)
 	_clock = ui.label("Day 1 10:00", 32, UiFactory.GOLD, true)
 	_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	clock_column.add_child(_clock)
+	var clock_background := PanelContainer.new()
+	clock_background.add_theme_stylebox_override("panel", ui.box(Color(0.035, 0.05, 0.035, 0.42), Color.TRANSPARENT, 6, 12, 3))
+	clock_background.add_child(_clock)
+	clock_column.add_child(clock_background)
 	var time_controls: HBoxContainer = ui.row(5)
 	time_controls.alignment = BoxContainer.ALIGNMENT_CENTER
-	_pause = ui.button("Pause", func(): game.time_paused = not game.time_paused)
+	_pause = _action_button("Pause", func(): game.time_paused = not game.time_paused)
+	_pause.text = "Pause"
 	time_controls.add_child(_pause)
 	if mode == "manual":
-		time_controls.add_child(ui.button("Skip", func(): game.interact("skip"), "skip.png"))
+		time_controls.add_child(ui.label("|", 20, UiFactory.MUTED))
+		var skip: Button = _action_button("Skip", func(): game.interact("skip"))
+		skip.text = "Skip"
+		skip.tooltip_text = "Skip time"
+		time_controls.add_child(skip)
 		_speed = null
 	else:
 		_speed = ui.option(["1×", "2×", "10×", "50×", "200×"], 0, func(index: int): game.speed = game.SPEEDS[index])
+		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+			_speed.add_theme_stylebox_override(state, StyleBoxEmpty.new())
 		time_controls.add_child(_speed)
 	clock_column.add_child(time_controls)
-	ui.dock(self, ui.panel(clock_column, 10), PRESET_CENTER_TOP, 0, 18)
+	ui.dock(self, clock_column, PRESET_CENTER_TOP, 0, 18)
 	var stats: VBoxContainer = ui.column(4)
 	stats.custom_minimum_size.x = 188
 	_meter(stats, "thirst", "Thirst", Color("72b8c1"))
@@ -122,9 +132,9 @@ func start(mode: String, title: String) -> void:
 	ui.dock(self, corners, PRESET_BOTTOM_RIGHT, 18, 18)
 
 	var actions: HBoxContainer = ui.row()
-	_pick = ui.button("Pick", func(): game.interact("pick"), "findings/berry.png")
-	_drink = ui.button("Drink", func(): game.interact("drink"), "findings/drink.png")
-	_sleep = ui.button("Sleep", func(): game.interact("sleep"))
+	_pick = _action_button("Pick", func(): game.interact("pick"))
+	_drink = _action_button("Drink", func(): game.interact("drink"))
+	_sleep = _action_button("Sleep", func(): game.interact("sleep"))
 	for child in [_pick, _drink, _sleep]:
 		actions.add_child(child)
 		child.hide()
@@ -151,6 +161,12 @@ func start(mode: String, title: String) -> void:
 	_status_panel = ui.panel(status_box, 24)
 	ui.dock(self, _status_panel, PRESET_CENTER, 0, 0)
 	_status_panel.hide()
+
+
+func _action_button(text: String, callback: Callable) -> Button:
+	var button: Button = game._menu_button(text, callback)
+	button.add_theme_font_size_override("font_size", 20)
+	return button
 
 
 func _meter(parent: VBoxContainer, key: String, title: String, color: Color) -> void:
@@ -202,7 +218,7 @@ func update_state(state: Dictionary) -> void:
 	_drink.disabled = not free
 	_sleep.visible = is_manual
 	_sleep.disabled = not free and state.action != "sleep"
-	_sleep.text = "Wake (%d:%02d)" % [floori(float(state.busy) / 60.0), ceili(float(state.busy)) % 60] if state.action == "sleep" else "Sleep"
+	_sleep.text = "◆  Wake (%d:%02d)" % [floori(float(state.busy) / 60.0), ceili(float(state.busy)) % 60] if state.action == "sleep" else "◆  Sleep"
 	var icon_path := "mute_off.png" if game.settings.mute else "mute_on.png"
 	if _mute.icon == null or not _mute.icon.resource_path.ends_with(icon_path):
 		_mute.icon = load("res://assets/ui/" + icon_path)
@@ -330,8 +346,8 @@ func _choose_item(index: int, title: String, count: int) -> void:
 		old.queue_free()
 	var actions: HBoxContainer = ui.row()
 	actions.name = "ItemActions"
-	actions.add_child(ui.button("Eat", func(): game.interact("eat", index)))
-	actions.add_child(ui.button("Drop", func(): game.interact("drop", index)))
+	actions.add_child(_action_button("Eat", func(): game.interact("eat", index)))
+	actions.add_child(_action_button("Drop", func(): game.interact("drop", index)))
 	_dock_content.add_child(actions)
 
 
