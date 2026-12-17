@@ -281,6 +281,7 @@ func show_dock(name: String) -> void:
 	_dock_content = ui.column(7)
 	_dock_content.custom_minimum_size.x = 295
 	_dock = ui.panel(_dock_content, 14)
+	_dock.add_theme_stylebox_override("panel", ui.box(Color(0.035, 0.05, 0.035, 0.72), Color.TRANSPARENT, 6, 14, 14))
 	if name == "weather":
 		ui.dock(self, _dock, PRESET_BOTTOM_RIGHT, 18, 66)
 	else:

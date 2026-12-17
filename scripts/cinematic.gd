@@ -59,8 +59,8 @@ func open() -> void:
 	_add_field(content, "Duration (seconds)", _seconds)
 	_add_field(content, "First day", _from_day)
 	_add_field(content, "Last day (inclusive)", _to_day)
-	content.add_child(game.ui.button("Choose Output…", _choose_output, "", true))
-	content.add_child(game.ui.button("Back", _close))
+	content.add_child(game._menu_option("Choose Output…", _choose_output))
+	content.add_child(game._menu_option("Back", _close))
 	_sync_choices()
 
 

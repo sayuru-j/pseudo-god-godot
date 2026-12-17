@@ -457,19 +457,12 @@ func make_modal(id: String, title: String, width := 390, dim := true) -> VBoxCon
 	modal.mouse_filter = Control.MOUSE_FILTER_STOP
 	ui.fill(root_ui, modal)
 	if dim:
-		var shade := ColorRect.new()
-		shade.color = Color(0.025, 0.037, 0.032, 0.64)
-		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		ui.fill(modal, shade)
-	var center := CenterContainer.new()
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui.fill(modal, center)
+		_menu_backdrop()
 	var content := ui.column(10)
 	content.custom_minimum_size.x = width
-	center.add_child(ui.panel(content, 25))
+	ui.dock(modal, content, Control.PRESET_CENTER_LEFT, 66, 0)
 	if not title.is_empty():
 		var heading := ui.label(title, 34, UiFactory.GOLD, true)
-		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		content.add_child(heading)
 	return content
 
@@ -537,11 +530,18 @@ func _menu_button(text: String, callback: Callable) -> Button:
 	return button
 
 
+func _menu_option(text: String, callback: Callable) -> Button:
+	var button := _menu_button(text, callback)
+	button.add_theme_font_size_override("font_size", 20)
+	button.custom_minimum_size.y = 33
+	return button
+
+
 func _story_menu() -> void:
 	var content := make_modal("stories", "Play (A.I.)", 460)
 	for story in _stories():
 		var id := str(story.id)
-		content.add_child(ui.button(str(story.title), func(): open_story(id), "", true))
+		content.add_child(_menu_option(str(story.title), func(): open_story(id)))
 		var description := ui.label(str(story.get("description", "")), 19, UiFactory.MUTED)
 		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		content.add_child(description)
@@ -552,10 +552,10 @@ func _story_menu() -> void:
 	seed.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	seed.value_changed.connect(func(value: float): _menu_seed = int(value))
 	row.add_child(seed)
-	row.add_child(ui.button("Random", func(): seed.value = randi()))
+	row.add_child(_menu_option("Random", func(): seed.value = randi()))
 	content.add_child(row)
-	content.add_child(ui.button("Start Adventure", func(): start_session({"mode": "adventure", "seed": _menu_seed})))
-	content.add_child(ui.button("Back", _title_menu))
+	content.add_child(_menu_option("Start Adventure", func(): start_session({"mode": "adventure", "seed": _menu_seed})))
+	content.add_child(_menu_option("Back", _title_menu))
 
 
 func _editor_menu() -> void:
@@ -565,13 +565,13 @@ func _editor_menu() -> void:
 	var extent := ui.spin(16, 128, 48)
 	extent.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_row.add_child(extent)
-	size_row.add_child(ui.button("New Map", func(): editor.open_blank(int(extent.value)), "", true))
+	size_row.add_child(_menu_option("New Map", func(): editor.open_blank(int(extent.value))))
 	content.add_child(size_row)
 	for story in _stories():
 		var id := str(story.id)
-		content.add_child(ui.button(str(story.title), func(): editor.open_pack(id)))
-	content.add_child(ui.button("Import Map…", editor.import_map))
-	content.add_child(ui.button("Back", _title_menu))
+		content.add_child(_menu_option(str(story.title), func(): editor.open_pack(id)))
+	content.add_child(_menu_option("Import Map…", editor.import_map))
+	content.add_child(_menu_option("Back", _title_menu))
 
 
 func apply_settings() -> void:
@@ -600,6 +600,8 @@ func show_options() -> void:
 		var check := CheckButton.new()
 		check.text = pair[1]
 		check.button_pressed = settings[key]
+		for style in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+			check.add_theme_stylebox_override(style, StyleBoxEmpty.new())
 		check.toggled.connect(func(value: bool): change_setting(key, value))
 		content.add_child(check)
 	var wind_row := ui.row()
@@ -612,7 +614,7 @@ func show_options() -> void:
 	wind.value_changed.connect(func(value: float): change_setting("wind", value))
 	wind_row.add_child(wind)
 	content.add_child(wind_row)
-	content.add_child(ui.button("Back", func():
+	content.add_child(_menu_option("Back", func():
 		if mode == "menu": _title_menu()
 		else: close_modal()))
 
@@ -650,7 +652,7 @@ func _show_genesis() -> void:
 			row.add_child(ui.image(str(item.icon).trim_prefix("ui/"), Vector2(36, 36)))
 		row.add_child(ui.label("%s   %s" % [item.label, item.desc], 19))
 		content.add_child(row)
-	content.add_child(ui.button("Begin", func(): audio.voice.stop(); close_modal(), "", true))
+	content.add_child(_menu_option("Begin", func(): audio.voice.stop(); close_modal()))
 	audio.talk(str(genesis.get("audio", "")))
 
 
