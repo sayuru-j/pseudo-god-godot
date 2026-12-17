@@ -246,20 +246,27 @@ func update_state(state: Dictionary) -> void:
 		_build_inventory()
 	if dock_name == "chronicle" and chronicle_dirty:
 		_build_chronicle()
-	if _toast.visible or _subtitle.visible:
-		var label: Label = _subtitle if _follow_toast else _toast
-		var point := Vector2(size.x * 0.5, size.y * 0.80)
-		if _follow_toast:
-			var camera: Camera3D = game.island.camera
-			var head: Vector3 = game.island.avatar.position + Vector3.UP * 2.08
-			if not camera.is_position_behind(head):
-				point = camera.unproject_position(head)
-		label.position = Vector2(clampf(point.x - label.size.x * 0.5, 10, maxf(10, size.x - label.size.x - 10)), maxf(12, point.y - label.size.y))
+	_position_toast()
+
+
+func _position_toast() -> void:
+	if not is_instance_valid(_toast) or not (_toast.visible or _subtitle.visible):
+		return
+	var label: Label = _subtitle if _follow_toast else _toast
+	var extent: Vector2 = game.root_ui.size
+	var point := Vector2(extent.x * 0.5, extent.y * 0.90 if game._scene_presentation else extent.y * 0.80)
+	if _follow_toast and not game._scene_presentation:
+		var camera: Camera3D = game.island.camera
+		var head: Vector3 = game.island.avatar.position + Vector3.UP * 2.08
+		if not camera.is_position_behind(head):
+			point = camera.unproject_position(head)
+	label.position = Vector2(clampf(point.x - label.size.x * 0.5, 10, maxf(10, extent.x - label.size.x - 10)), maxf(12, point.y - label.size.y))
 
 
 func _process(dt: float) -> void:
-	if _toast_timer <= 0.0 or not is_instance_valid(_toast) or not visible:
+	if _toast_timer <= 0.0 or not is_instance_valid(_toast):
 		return
+	_position_toast()
 	_toast_timer -= dt
 	if _toast_timer <= 0.0:
 		_toast.hide()

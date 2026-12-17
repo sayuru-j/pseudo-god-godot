@@ -12,7 +12,7 @@ const SPEEDS := [1.0, 2.0, 10.0, 50.0, 200.0]
 const WEATHER := ["auto", "clear", "cloudy", "rain", "thunder", "storm"]
 const DEFAULT_SETTINGS := {
 	"mute": false, "quality": 2, "shadows": true, "fog": true, "bloom": true, "depth_of_field": true,
-	"wind": 0.5, "weather": "auto", "sight": false, "collision": false, "details": false,
+	"wind": 0.5, "weather": "auto", "sight": false, "collision": false, "details": false, "fullscreen": false,
 }
 
 @onready var simulation: Node = $Simulation
@@ -60,6 +60,7 @@ var _item_label: Label
 var _item_label_time := 0.0
 var _loading := false
 var _scene_presentation := false
+var _fullscreen_toggle: CheckButton
 
 
 func _ready() -> void:
@@ -632,6 +633,12 @@ func _editor_menu() -> void:
 func apply_settings() -> void:
 	audio.set_muted(settings.mute)
 	island.configure(settings)
+	var current_mode := DisplayServer.window_get_mode()
+	var is_fullscreen := current_mode in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+	if bool(settings.fullscreen) != is_fullscreen:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if settings.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+	if is_instance_valid(_fullscreen_toggle):
+		_fullscreen_toggle.set_pressed_no_signal(settings.fullscreen)
 
 
 func change_setting(key: String, value: Variant) -> void:
@@ -650,9 +657,11 @@ func show_options() -> void:
 	quality.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	graphics.add_child(quality)
 	content.add_child(graphics)
-	for pair in [["mute", "Mute audio"], ["shadows", "Shadows"], ["fog", "Distance fog"], ["bloom", "Bloom"], ["depth_of_field", "Depth of field"], ["details", "Simulation details"], ["sight", "Sight overlay"], ["collision", "Collision overlay"]]:
+	for pair in [["fullscreen", "Fullscreen (F11)"], ["mute", "Mute audio"], ["shadows", "Shadows"], ["fog", "Distance fog"], ["bloom", "Bloom"], ["depth_of_field", "Depth of field"], ["details", "Simulation details"], ["sight", "Sight overlay"], ["collision", "Collision overlay"]]:
 		var key: String = pair[0]
 		var check := CheckButton.new()
+		if key == "fullscreen":
+			_fullscreen_toggle = check
 		check.text = pair[1]
 		check.button_pressed = settings[key]
 		for style in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
@@ -797,6 +806,10 @@ func _text_is_focused() -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F11:
+		change_setting("fullscreen", not settings.fullscreen)
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
 		if mode == "manual" and screen.is_empty() and not _text_is_focused():
 			island.follow = true
