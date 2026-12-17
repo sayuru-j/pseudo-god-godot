@@ -46,6 +46,19 @@ func setup(host: Node) -> void:
 	hide()
 
 
+func set_scene_presentation(active: bool) -> void:
+	if not is_instance_valid(_subtitle):
+		return
+	if active:
+		if _subtitle.get_parent() == self:
+			_subtitle.reparent(game.root_ui)
+		hide()
+	else:
+		if _subtitle.get_parent() != self:
+			_subtitle.reparent(self)
+		_subtitle.hide()
+
+
 func start(mode: String, title: String) -> void:
 	_mode = mode
 	for child in get_children():

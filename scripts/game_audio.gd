@@ -132,3 +132,8 @@ func update_actor(action: String, sprinting: bool) -> void:
 	if clip:
 		_actor.stream = clip
 		_actor.play()
+
+
+func silence_actor() -> void:
+	_actor.stop()
+	_actor_action = ""

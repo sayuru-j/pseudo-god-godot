@@ -59,6 +59,7 @@ var _system_status: Label
 var _item_label: Label
 var _item_label_time := 0.0
 var _loading := false
+var _scene_presentation := false
 
 
 func _ready() -> void:
@@ -236,6 +237,11 @@ func start_session(options: Dictionary, keep_view := false, introduce := false) 
 		island.pitch = deg_to_rad(25.0 if mode == "manual" else 32.0)
 	state = response.state
 	island.set_grid(response.grid, not keep_view)
+	if mode == "story" and state.get("action", "") == "sleep" and island.player.has_animation("sleep"):
+		island.player.play("sleep", 0.0)
+		island.player.seek(maxf(0.0, island.player.get_animation("sleep").length - 0.001), true)
+		island._current_animation = "sleep"
+		island.update_view(state, 0.0, false)
 	editor.hide()
 	hud.start(mode, _story_title)
 	hud.show()
@@ -244,6 +250,7 @@ func start_session(options: Dictionary, keep_view := false, introduce := false) 
 		_show_genesis()
 	for event in response.get("events", []):
 		_present_event(event, false)
+	_sync_scene_presentation()
 	return true
 
 
@@ -312,8 +319,11 @@ func _process(dt: float) -> void:
 		island.update_view(state, dt, true)
 	else:
 		island.update_view(state, dt, false)
+	_sync_scene_presentation()
 	audio.update_conditions(float(state.hours), island.weather_rain.emitting, blocking and screen != "genesis")
-	if ready_to_play and not blocking and mode != "editor" and not time_paused:
+	if _scene_presentation:
+		audio.silence_actor()
+	elif ready_to_play and not blocking and mode != "editor" and not time_paused:
 		audio.update_actor(str(state.action), state.get("sprint", false))
 	if hud.visible:
 		hud.update_state(state)
@@ -453,6 +463,23 @@ func _cancel_dialogue() -> void:
 	_episode_pose = ""
 	audio.voice.stop()
 	island.force_animation("")
+	if _scene_presentation:
+		_scene_presentation = false
+		hud.set_scene_presentation(false)
+		if screen.is_empty() and ready_to_play and mode != "editor":
+			hud.show()
+
+
+func _sync_scene_presentation() -> void:
+	var active := screen == "genesis" or (mode == "story" and (not _dialogue.is_empty() or not _dialogue_queue.is_empty()))
+	if active == _scene_presentation:
+		return
+	_scene_presentation = active
+	hud.set_scene_presentation(active)
+	if active:
+		audio.silence_actor()
+	elif screen.is_empty() and ready_to_play and mode != "editor":
+		hud.show()
 
 
 func _clock_at(hours: float) -> String:
@@ -474,7 +501,7 @@ func close_modal() -> void:
 		modal.queue_free()
 	modal = null
 	screen = ""
-	if hud and ready_to_play and mode != "editor":
+	if hud and ready_to_play and mode != "editor" and not _scene_presentation:
 		hud.show()
 
 
