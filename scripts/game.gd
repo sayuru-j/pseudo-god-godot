@@ -60,6 +60,8 @@ var _item_label: Label
 var _item_label_time := 0.0
 var _loading := false
 var _scene_presentation := false
+var _opening_scene := false
+var _opening_lines_finished := 0
 var _fullscreen_toggle: CheckButton
 
 
@@ -212,6 +214,9 @@ func start_session(options: Dictionary, keep_view := false, introduce := false) 
 	_cancel_dialogue()
 	close_modal()
 	mode = String(options.mode)
+	_opening_scene = mode == "story" and options.get("id", "") == "episode-1" and not options.has("save")
+	_opening_lines_finished = 0
+	island.lock_avatar_position = _opening_scene
 	launch = options.duplicate(true)
 	launch.erase("save")
 	launch.erase("manual")
@@ -334,6 +339,15 @@ func advance(dt: float, rate: float, allow_dialogue := true, save_automatically 
 	if mode == "menu" or mode == "editor" or state.is_empty():
 		island.update_view(state, dt, true)
 		return
+	if _opening_scene and allow_dialogue and _dialogue.is_empty() and _dialogue_queue.is_empty() and not time_paused:
+		# Advance directly to the next authored line instead of waiting through
+		# several minutes of simulated time between parts of the same scene.
+		var next_line := call_sim("step", {"count": 30, "dialogue": true})
+		if next_line.has("stepped"):
+			apply_reply(next_line)
+		if _dialogue_queue.is_empty():
+			_opening_scene = false
+			island.lock_avatar_position = false
 	if not _dialogue.is_empty() or not _dialogue_queue.is_empty():
 		if allow_dialogue:
 			_tick_dialogue(dt)
@@ -447,7 +461,15 @@ func _tick_dialogue(dt: float) -> void:
 		var delay := float(_dialogue.get("waitUntilDialogueSaysMs", 0)) / 1000.0
 		var line_duration := maxf(2.3, voice_duration)
 		_dialogue_length = maxf(float(_dialogue.get("animForMs", 0)) / 1000.0, delay + line_duration) + float(_dialogue.get("pauseAfterMs", 0)) / 1000.0
-		island.force_animation(str(_dialogue.get("anim", "")), _dialogue.get("animLoop", false))
+		var animation := str(_dialogue.get("anim", ""))
+		var looping: bool = _dialogue.get("animLoop", false)
+		var animation_speed := 1.0
+		if _opening_scene:
+			var speech_end := delay + line_duration
+			_dialogue_length = speech_end + float(_dialogue.get("pauseAfterMs", 0)) / 1000.0
+			if not looping and island.player.has_animation(animation):
+				animation_speed = island.player.get_animation(animation).length / speech_end
+		island.force_animation(animation, looping, animation_speed)
 	_dialogue_elapsed += dt
 	if not _dialogue_shown and _dialogue_elapsed >= float(_dialogue.get("waitUntilDialogueSaysMs", 0)) / 1000.0:
 		_dialogue_shown = true
@@ -455,12 +477,22 @@ func _tick_dialogue(dt: float) -> void:
 		hud.show_toast(str(_dialogue.get("text", "")), maxf(2.3, duration), true)
 	if _dialogue_elapsed >= _dialogue_length:
 		_dialogue = {}
-		island.force_animation(_episode_pose, _episode_pose == "feelCold")
+		if _opening_scene:
+			_opening_lines_finished += 1
+			if _opening_lines_finished >= 4:
+				_opening_scene = false
+				island.lock_avatar_position = false
+				island.force_animation(_episode_pose, _episode_pose == "feelCold")
+		else:
+			island.force_animation(_episode_pose, _episode_pose == "feelCold")
 
 
 func _cancel_dialogue() -> void:
 	_dialogue = {}
 	_dialogue_queue.clear()
+	_opening_scene = false
+	_opening_lines_finished = 0
+	island.lock_avatar_position = false
 	_episode_pose = ""
 	audio.voice.stop()
 	island.force_animation("")
@@ -472,7 +504,7 @@ func _cancel_dialogue() -> void:
 
 
 func _sync_scene_presentation() -> void:
-	var active := screen == "genesis" or (mode == "story" and (not _dialogue.is_empty() or not _dialogue_queue.is_empty()))
+	var active := screen == "genesis" or _opening_scene or (mode == "story" and (not _dialogue.is_empty() or not _dialogue_queue.is_empty()))
 	if active == _scene_presentation:
 		return
 	_scene_presentation = active
@@ -819,6 +851,8 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _loading:
 		get_viewport().set_input_as_handled()
+		return
+	if _opening_scene and screen.is_empty() and not (event is InputEventKey and event.keycode == KEY_ESCAPE):
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if _shortcut(event):

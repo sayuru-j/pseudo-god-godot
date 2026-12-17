@@ -32,6 +32,8 @@ var show_collision := false
 var show_avatar := true
 var animation_override := ""
 var animation_loop := false
+var animation_playback_speed := 1.0
+var lock_avatar_position := false
 var avatar: Node3D
 var player: AnimationPlayer
 var _avatar_model: Node3D
@@ -660,6 +662,15 @@ func _make_rain() -> GPUParticles3D:
 func _prepare_animations() -> void:
 	if player == null:
 		return
+	var idle := player.get_animation("idle")
+	var shared_origin := Vector3.ZERO
+	var has_shared_origin := false
+	if idle != null:
+		for track in range(idle.get_track_count()):
+			if idle.track_get_type(track) == Animation.TYPE_POSITION_3D and String(idle.track_get_path(track)).contains("Hips") and idle.track_get_key_count(track) > 0:
+				shared_origin = idle.track_get_key_value(track, 0)
+				has_shared_origin = true
+				break
 	for animation_name in player.get_animation_list():
 		var animation := player.get_animation(animation_name)
 		for track in range(animation.get_track_count()):
@@ -668,6 +679,9 @@ func _prepare_animations() -> void:
 			if not String(animation.track_get_path(track)).contains("Hips") or animation.track_get_key_count(track) == 0:
 				continue
 			var first: Vector3 = animation.track_get_key_value(track, 0)
+			if has_shared_origin and animation_name in ["sleep", "wakeLook", "wakeStand", "feelCold", "alertLook"]:
+				first.x = shared_origin.x
+				first.z = shared_origin.z
 			for key in range(animation.track_get_key_count(track)):
 				var value: Vector3 = animation.track_get_key_value(track, key)
 				animation.track_set_key_value(track, key, Vector3(first.x, value.y, first.z))
@@ -721,6 +735,9 @@ func update_view(state: Dictionary, dt: float, motion := true, speed := 1.0) -> 
 	if state.is_empty() or world_size == 0:
 		return
 	var point := tile_position(float(state.x), float(state.y))
+	if lock_avatar_position:
+		point.x = avatar.position.x
+		point.z = avatar.position.z
 	var delta := point - avatar.position
 	delta.y = 0.0
 	var reset_grounding := _grounding_reset or delta.length() > 5.0
@@ -752,7 +769,7 @@ func update_view(state: Dictionary, dt: float, motion := true, speed := 1.0) -> 
 			var clip := player.get_animation(key)
 			var looping := animation_loop if not animation_override.is_empty() else key in ["idle", "walk", "run", "sickWalk", "feelCold", "alertLook"]
 			clip.loop_mode = Animation.LOOP_LINEAR if looping else Animation.LOOP_NONE
-			var playback_speed := 1.0
+			var playback_speed := animation_playback_speed if not animation_override.is_empty() else 1.0
 			if state.has("yaw") and key in ["pick", "eat", "drink"]:
 				playback_speed = clip.length / 2.0
 			player.play(key, 0.15, playback_speed)
@@ -806,9 +823,10 @@ func _animation_for(state: Dictionary, remaining: float) -> String:
 	return "idle"
 
 
-func force_animation(key: String, looping := false) -> void:
+func force_animation(key: String, looping := false, playback_speed := 1.0) -> void:
 	animation_override = key
 	animation_loop = looping
+	animation_playback_speed = playback_speed
 	_current_animation = ""
 
 

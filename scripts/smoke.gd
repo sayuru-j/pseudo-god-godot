@@ -44,16 +44,38 @@ func run(game: Node) -> void:
 	game.open_story("episode-1", true)
 	_check(game.mode == "story" and game.state.action == "sleep", "Open Episode 1")
 	_check(game.island.player.current_animation == "sleep" and game.island.player.current_animation_position > 0.0 and not game.hud.visible, "Show Genesis with the character already asleep and HUD hidden")
+	var hip_origins: Array[Vector2] = []
+	for clip_name in ["sleep", "wakeLook", "wakeStand", "feelCold", "alertLook"]:
+		var clip: Animation = game.island.player.get_animation(clip_name)
+		for track in range(clip.get_track_count()):
+			if clip.track_get_type(track) == Animation.TYPE_POSITION_3D and String(clip.track_get_path(track)).contains("Hips") and clip.track_get_key_count(track) > 0:
+				var origin: Vector3 = clip.track_get_key_value(track, 0)
+				hip_origins.append(Vector2(origin.x, origin.z))
+	_check(hip_origins.size() == 5 and hip_origins.all(func(origin: Vector2): return origin.is_equal_approx(hip_origins[0])), "Align the opening animation positions")
+	var anchor: Vector3 = game.island.avatar.position
+	var shifted_state: Dictionary = game.state.duplicate()
+	shifted_state.x = float(shifted_state.x) + 3.0
+	game.island.update_view(shifted_state, 0.1)
+	_check(is_equal_approx(game.island.avatar.position.x, anchor.x) and is_equal_approx(game.island.avatar.position.z, anchor.z), "Keep the character anchored during the opening")
 	game.close_modal()
 	game._sync_scene_presentation()
-	var opening: Dictionary = game.call_sim("step", {"count": 8})
-	_check(opening.get("stepped", 0) == 1 and opening.events.any(func(event: Dictionary): return event.kind == "say"), "Pause timed stepping for authored dialogue")
-	game.apply_reply(opening)
+	_check(game._opening_scene and not game.hud.visible, "Keep the opening scene active after Genesis")
+	game.advance(0.01, 1.0)
+	_check(not game._dialogue.is_empty() and game._dialogue.text == "Wait... where am I?", "Start the opening dialogue without waiting for the simulation clock")
 	game._sync_scene_presentation()
 	_check(not game.hud.visible and game.hud._subtitle.get_parent() == game.root_ui and not game.audio._actor.playing, "Hide HUD and silence action audio during authored dialogue")
-	game._cancel_dialogue()
+	game._tick_dialogue(100.0)
 	game._sync_scene_presentation()
-	_check(game.hud.visible and game.hud._subtitle.get_parent() == game.hud, "Restore HUD after the scene")
+	_check(game._opening_scene and not game.hud.visible, "Keep the HUD hidden between opening lines")
+	for i in range(3):
+		game.advance(0.01, 1.0)
+		_check(not game._dialogue.is_empty(), "Start the next opening line immediately")
+		game._tick_dialogue(100.0)
+		game._sync_scene_presentation()
+		if i < 2:
+			_check(game._opening_scene and not game.hud.visible, "Keep the opening scene active between lines")
+	game._sync_scene_presentation()
+	_check(not game._opening_scene and not game.island.lock_avatar_position and game.hud.visible and game.hud._subtitle.get_parent() == game.hud, "Restore HUD and movement after all four opening lines")
 	await game.get_tree().create_timer(0.1).timeout
 	game.editor.open_blank(16)
 	_check(game.mode == "editor" and int(game.editor.map.size) == 16, "Open native Map Editor")

@@ -6,8 +6,8 @@
     "anim": "wakeLook",
     "animFor": 3,
     "loop": false,
-    "pauseAfter": 2.4,
-    "wait_until_dialogue_says": 1,
+    "pauseAfter": 1.0,
+    "wait_until_dialogue_says": 0.7,
     "at": "Day 1 00:01"
   },
   {
@@ -17,8 +17,8 @@
     "anim": "wakeStand",
     "animFor": 8.3,
     "loop": false,
-    "wait_until_dialogue_says": 1.5,
-    "pauseAfter": 2.0,
+    "wait_until_dialogue_says": 0.8,
+    "pauseAfter": 1.0,
     "at": "Day 1 00:08"
   },
   {
@@ -28,7 +28,8 @@
     "anim": "feelCold",
     "animFor": 3,
     "loop": true,
-    "pauseAfter": 2.8,
+    "wait_until_dialogue_says": 0.5,
+    "pauseAfter": 0.9,
     "at": "Day 1 00:16"
   },
   {
@@ -38,6 +39,8 @@
     "anim": "alertLook",
     "animFor": 4.0,
     "loop": true,
+    "wait_until_dialogue_says": 0.7,
+    "pauseAfter": 0.8,
     "at": "Day 1 00:23"
   },
   {
