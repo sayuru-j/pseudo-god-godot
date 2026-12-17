@@ -126,6 +126,7 @@ func update_actor(action: String, sprinting: bool) -> void:
 	if _actor_action == key:
 		return
 	_actor_action = key
+	_actor.stop()
 	if voice.playing or not ACTION_SOUNDS.has(key):
 		return
 	var clip := stream_for("sounds/the_man/" + ACTION_SOUNDS[key])

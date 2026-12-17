@@ -34,6 +34,10 @@ var animation_override := ""
 var animation_loop := false
 var animation_playback_speed := 1.0
 var lock_avatar_position := false
+var avatar_moving := false
+var _navigation := AStarGrid2D.new()
+var _route: Array[Vector2] = []
+var _route_goal := Vector2i(-1, -1)
 var avatar: Node3D
 var player: AnimationPlayer
 var _avatar_model: Node3D
@@ -232,6 +236,7 @@ func set_grid(grid: Dictionary, reset_camera := false) -> void:
 		_motes.position.x = -1000.0
 		_rebuild_grass()
 	if grid.has("size") or old_tiles != tiles:
+		_rebuild_navigation()
 		_rebuild_props()
 	_overlay_stamp = ""
 
@@ -258,6 +263,60 @@ func tile_code(x: int, y: int) -> int:
 
 func _is_water(code: int) -> bool:
 	return code == 0 or code == 3
+
+
+func _rebuild_navigation() -> void:
+	_navigation.clear()
+	_navigation.region = Rect2i(0, 0, world_size, world_size)
+	_navigation.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	_navigation.update()
+	for y in range(world_size):
+		for x in range(world_size):
+			_navigation.set_point_solid(Vector2i(x, y), tile_code(x, y) in [0, 3, 4, 5, 9])
+	for rock in imported_grid.get("rocks", []):
+		var radius := 0.9 if rock.get("flat", false) else 0.75
+		for y in range(maxi(0, floori(float(rock.z) - radius)), mini(world_size, ceili(float(rock.z) + radius))):
+			for x in range(maxi(0, floori(float(rock.x) - radius)), mini(world_size, ceili(float(rock.x) + radius))):
+				if Vector2(float(rock.x) - x - 0.5, float(rock.z) - y - 0.5).length_squared() <= radius * radius:
+					_navigation.set_point_solid(Vector2i(x, y), true)
+	_route.clear()
+	_route_goal = Vector2i(-1, -1)
+
+
+func _follow_route(target: Vector2, distance: float) -> Vector2:
+	var current := Vector2(avatar.position.x, avatar.position.z)
+	var start := Vector2i(floori(current.x), floori(current.y))
+	var goal := Vector2i(floori(target.x), floori(target.y))
+	if not _navigation.is_in_boundsv(start) or not _navigation.is_in_boundsv(goal):
+		return current
+	if goal != _route_goal:
+		_route.clear()
+		_route_goal = goal
+		if not _navigation.is_point_solid(goal):
+			var start_blocked := _navigation.is_point_solid(start)
+			if start_blocked:
+				_navigation.set_point_solid(start, false)
+			var cells := _navigation.get_id_path(start, goal)
+			if start_blocked:
+				_navigation.set_point_solid(start, true)
+			if cells.size() > 1:
+				for cell in cells:
+					_route.append(Vector2(cell) + Vector2(0.5, 0.5))
+			elif cells.size() == 1:
+				_route.append(target)
+	if not _route.is_empty():
+		_route[_route.size() - 1] = target
+	while distance > 0.0 and not _route.is_empty():
+		var waypoint: Vector2 = _route[0]
+		var remaining := current.distance_to(waypoint)
+		if remaining > distance:
+			return current.move_toward(waypoint, distance)
+		current = waypoint
+		distance -= remaining
+		if _route.size() == 1:
+			break
+		_route.pop_front()
+	return current
 
 
 func _sample(values: PackedFloat32Array, edge: int, x: float, y: float) -> float:
@@ -740,14 +799,16 @@ func update_view(state: Dictionary, dt: float, motion := true, speed := 1.0) -> 
 		point.z = avatar.position.z
 	var delta := point - avatar.position
 	delta.y = 0.0
-	var reset_grounding := _grounding_reset or delta.length() > 5.0
+	var before := Vector2(avatar.position.x, avatar.position.z)
+	var reset_grounding := _grounding_reset
 	if state.has("yaw") or reset_grounding:
 		avatar.position.x = point.x
 		avatar.position.z = point.z
 	elif motion:
-		var horizontal := Vector2(avatar.position.x, avatar.position.z).move_toward(Vector2(point.x, point.z), dt * maxf(1.22, speed * 0.98))
+		var horizontal := _follow_route(Vector2(point.x, point.z), dt * maxf(1.22, speed * 0.98))
 		avatar.position.x = horizontal.x
 		avatar.position.z = horizontal.y
+	avatar_moving = motion and not reset_grounding and before.distance_squared_to(Vector2(avatar.position.x, avatar.position.z)) > 0.00000001
 	var terrain_height := surface_y(avatar.position.x, avatar.position.z)
 	if reset_grounding:
 		avatar.position.y = terrain_height
@@ -763,7 +824,7 @@ func update_view(state: Dictionary, dt: float, motion := true, speed := 1.0) -> 
 	_terrain.material_override.set_shader_parameter("actor_shadow", 1.0 if show_avatar else 0.0)
 	torch.visible = show_avatar and state.get("torch", false)
 	if player != null:
-		var key := _animation_for(state, delta.length())
+		var key := _animation_for(state)
 		if key != _current_animation and player.has_animation(key):
 			_current_animation = key
 			var clip := player.get_animation(key)
@@ -807,7 +868,7 @@ func update_view(state: Dictionary, dt: float, motion := true, speed := 1.0) -> 
 	_update_overlay(state)
 
 
-func _animation_for(state: Dictionary, remaining: float) -> String:
+func _animation_for(state: Dictionary) -> String:
 	if not animation_override.is_empty():
 		return animation_override
 	match String(state.action):
@@ -816,7 +877,7 @@ func _animation_for(state: Dictionary, remaining: float) -> String:
 		"drink": return "drink"
 		"eat": return "eat"
 		"craft", "gather": return "pick"
-	if state.get("moving", false) or remaining > 0.18:
+	if avatar_moving:
 		if state.get("sick", false):
 			return "sickWalk"
 		return "run" if state.get("sprint", false) else "walk"

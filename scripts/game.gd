@@ -330,7 +330,10 @@ func _process(dt: float) -> void:
 	if _scene_presentation:
 		audio.silence_actor()
 	elif ready_to_play and not blocking and mode != "editor" and not time_paused:
-		audio.update_actor(str(state.action), state.get("sprint", false))
+		var actor_action := str(state.action)
+		if actor_action == "walk" and not island.avatar_moving:
+			actor_action = "idle"
+		audio.update_actor(actor_action, state.get("sprint", false) and island.avatar_moving)
 	if hud.visible:
 		hud.update_state(state)
 

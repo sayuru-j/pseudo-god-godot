@@ -28,6 +28,32 @@ func run(game: Node) -> void:
 	_check(game.state.x < x and game.state.sprint, "Manual movement and sprint")
 	game.island.update_view(game.state, 0.016)
 	_check(is_equal_approx(game.island.avatar.position.x, game.state.x + 0.5), "Synchronize sprint animation with world position")
+	var stationary: Dictionary = game.state.duplicate()
+	stationary.moving = true
+	game.island.update_view(stationary, 0.016)
+	_check(not game.island.avatar_moving and game.island._current_animation == "idle", "Stop walking animation when the character is stationary")
+	var saved_position: Vector3 = game.island.avatar.position
+	var nav: AStarGrid2D = game.island._navigation
+	nav.clear()
+	nav.region = Rect2i(0, 0, 3, 3)
+	nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	nav.update()
+	for y in range(3): nav.set_point_solid(Vector2i(1, y), true)
+	game.island.avatar.position = Vector3(0.5, 0, 1.5)
+	game.island._route_goal = Vector2i(-1, -1)
+	var blocked: Vector2 = game.island._follow_route(Vector2(2.5, 1.5), 1.0)
+	_check(blocked.is_equal_approx(Vector2(0.5, 1.5)), "Stop when a blocker prevents a route")
+	nav.set_point_solid(Vector2i(1, 0), false)
+	game.island._route_goal = Vector2i(-1, -1)
+	var avoids_blocker := true
+	for step in range(40):
+		var position: Vector2 = game.island._follow_route(Vector2(2.5, 1.5), 0.15)
+		game.island.avatar.position.x = position.x
+		game.island.avatar.position.z = position.y
+		if nav.is_point_solid(Vector2i(floori(position.x), floori(position.y))): avoids_blocker = false
+	_check(avoids_blocker and game.island.avatar.position.x > 2.0, "Resume and route around a blocker when a path opens")
+	game.island.avatar.position = saved_position
+	game.island._rebuild_navigation()
 	_check(game.island._hand != null, "Attach torch to the animated hand")
 	game.hud.show_dock("weather")
 	game.hud.show_dock("")
