@@ -41,6 +41,11 @@ func set_muted(value: bool) -> void:
 	AudioServer.set_bus_mute(0, value)
 
 
+func set_speed(rate: float) -> void:
+	for player in [voice, effects, ambience, music, rain, _actor]:
+		player.pitch_scale = maxf(rate, 0.01)
+
+
 func stream_for(relative: String) -> AudioStream:
 	if relative.is_empty():
 		return null
@@ -50,13 +55,14 @@ func stream_for(relative: String) -> AudioStream:
 	return load(path) as AudioStream
 
 
-func talk(relative: String) -> float:
+func talk(relative: String, offset := 0.0) -> float:
 	voice.stop()
 	var stream := stream_for(relative)
 	if stream == null:
 		return 0.0
 	voice.stream = stream
-	voice.play()
+	if offset < stream.get_length():
+		voice.play(offset)
 	return stream.get_length()
 
 

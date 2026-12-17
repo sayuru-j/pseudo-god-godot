@@ -63,6 +63,7 @@ var _scene_presentation := false
 var _opening_scene := false
 var _opening_lines_finished := 0
 var _fullscreen_toggle: CheckButton
+var presentation_rate := 1.0
 
 
 func _ready() -> void:
@@ -188,6 +189,8 @@ func show_title(load_backdrop := false) -> void:
 	_cancel_dialogue()
 	hud.hide()
 	editor.hide()
+	presentation_rate = 1.0
+	audio.set_speed(1.0)
 	audio.scene_mode("menu")
 	island.show_avatar = false
 	island.follow = false
@@ -319,6 +322,10 @@ func _process(dt: float) -> void:
 	if recorder.active:
 		return
 	var blocking := not screen.is_empty() and screen != "title"
+	if mode == "menu" or mode == "editor":
+		presentation_rate = 1.0
+		audio.set_speed(1.0)
+		island.weather_rain.speed_scale = 1.0
 	if ready_to_play and not blocking and mode != "editor":
 		advance(dt, speed, true, not flags.has("noAutosave"))
 	elif mode == "menu" or mode == "editor":
@@ -339,8 +346,12 @@ func _process(dt: float) -> void:
 
 
 func advance(dt: float, rate: float, allow_dialogue := true, save_automatically := false) -> void:
+	presentation_rate = maxf(rate, 0.0)
+	audio.set_speed(presentation_rate)
+	island.weather_rain.speed_scale = presentation_rate
+	var scaled_dt := dt * presentation_rate
 	if mode == "menu" or mode == "editor" or state.is_empty():
-		island.update_view(state, dt, true)
+		island.update_view(state, scaled_dt, true)
 		return
 	if _opening_scene and allow_dialogue and _dialogue.is_empty() and _dialogue_queue.is_empty() and not time_paused:
 		# Advance directly to the next authored line instead of waiting through
@@ -353,14 +364,14 @@ func advance(dt: float, rate: float, allow_dialogue := true, save_automatically 
 			island.lock_avatar_position = false
 	if not _dialogue.is_empty() or not _dialogue_queue.is_empty():
 		if allow_dialogue:
-			_tick_dialogue(dt)
+			_tick_dialogue(scaled_dt)
 		else:
 			_cancel_dialogue()
 	elif (not time_paused or recorder.active) and state.alive and not state.ended:
 		if mode == "manual":
 			_manual_step(dt, rate)
 		else:
-			_minute_acc += dt * rate
+			_minute_acc += scaled_dt
 			var count := mini(floori(_minute_acc + 0.000001), 240)
 			if count > 0:
 				var reply := call_sim("step", {"count": count, "dialogue": allow_dialogue})
@@ -369,8 +380,7 @@ func advance(dt: float, rate: float, allow_dialogue := true, save_automatically 
 					apply_reply(reply, allow_dialogue)
 					if not _dialogue_queue.is_empty():
 						_minute_acc = 0.0
-	var visual_rate := 1.0 if mode == "manual" else minf(rate, 30.0)
-	island.update_view(state, dt, not time_paused or recorder.active or not _dialogue.is_empty(), visual_rate)
+	island.update_view(state, scaled_dt, not time_paused or recorder.active or not _dialogue.is_empty())
 	if save_automatically and state.alive and floori(float(state.hours)) != _autosave_hour:
 		_autosave_hour = floori(float(state.hours))
 		write_autosave()
@@ -476,8 +486,11 @@ func _tick_dialogue(dt: float) -> void:
 	_dialogue_elapsed += dt
 	if not _dialogue_shown and _dialogue_elapsed >= float(_dialogue.get("waitUntilDialogueSaysMs", 0)) / 1000.0:
 		_dialogue_shown = true
-		var duration: float = audio.talk(str(_dialogue.get("audio", "")))
-		hud.show_toast(str(_dialogue.get("text", "")), maxf(2.3, duration), true)
+		var offset := maxf(0.0, _dialogue_elapsed - float(_dialogue.get("waitUntilDialogueSaysMs", 0)) / 1000.0)
+		var duration: float = audio.talk(str(_dialogue.get("audio", "")), offset)
+		var remaining := maxf(0.0, maxf(2.3, duration) - offset)
+		if remaining > 0.0:
+			hud.show_toast(str(_dialogue.get("text", "")), remaining, true)
 	if _dialogue_elapsed >= _dialogue_length:
 		_dialogue = {}
 		if _opening_scene:

@@ -267,7 +267,7 @@ func _process(dt: float) -> void:
 	if _toast_timer <= 0.0 or not is_instance_valid(_toast):
 		return
 	_position_toast()
-	_toast_timer -= dt
+	_toast_timer -= dt * game.presentation_rate
 	if _toast_timer <= 0.0:
 		_toast.hide()
 		_subtitle.hide()

@@ -203,10 +203,14 @@ func _record(path: String, full: bool, extent: Vector2i, fps: int, rate: float, 
 		if to_day > 0:
 			simulation_rate = minf(simulation_rate, maxf(0.0, end_hour - float(game.state.hours)) * 60.0 / dt)
 		game.advance(dt, simulation_rate, true)
+		game._sync_scene_presentation()
 		game.audio.update_conditions(float(game.state.hours), game.island.weather_rain.emitting, false)
 		if full and game.hud.visible:
 			game.hud.update_state(game.state)
-			game.audio.update_actor(str(game.state.action), game.state.get("sprint", false))
+			var actor_action := str(game.state.action)
+			if actor_action == "walk" and not game.island.avatar_moving:
+				actor_action = "idle"
+			game.audio.update_actor(actor_action, game.state.get("sprint", false) and game.island.avatar_moving)
 		_copy_camera()
 		await RenderingServer.frame_post_draw
 		var image := _image(full)
