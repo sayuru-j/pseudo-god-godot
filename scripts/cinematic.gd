@@ -103,6 +103,9 @@ func _hide_recording_controls() -> void:
 
 
 func open() -> void:
+	if OS.has_feature("web"):
+		game.notice("Recording is available in the desktop version.")
+		return
 	if active:
 		return
 	var content: VBoxContainer = game.make_modal("recorder", "Cinematic Recorder", 430)

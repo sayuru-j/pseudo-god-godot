@@ -17,6 +17,7 @@ export_credentials.cfg
 
 # Dependencies and local logs
 node_modules/
+web/
 *.log
 
 # Operating system files

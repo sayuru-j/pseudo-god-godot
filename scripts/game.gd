@@ -64,6 +64,7 @@ var _opening_scene := false
 var genesis_pending := false
 var _opening_lines_finished := 0
 var _fullscreen_toggle: CheckButton
+var _web_file_callback: JavaScriptObject
 var presentation_rate := 1.0
 var _storm_strike_delay := -1.0
 
@@ -164,6 +165,47 @@ func write_json(path: String, value: Variant) -> bool:
 
 
 func select_file(title: String, file_mode: int, extension: String, callback: Callable, filename := "") -> void:
+	if OS.has_feature("web"):
+		if file_mode == FileDialog.FILE_MODE_SAVE_FILE:
+			var directory := "user://web-export-%d" % Time.get_ticks_usec()
+			if DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(directory)) != OK:
+				notice("Could not prepare the download.")
+				return
+			var name := filename.get_file() if not filename.is_empty() else "pseudo-god.json"
+			var path := directory.path_join(name)
+			callback.call(path)
+			if FileAccess.file_exists(path):
+				JavaScriptBridge.download_buffer(FileAccess.get_file_as_bytes(path), name, "application/json")
+			return
+		_web_file_callback = JavaScriptBridge.create_callback(func(args: Array):
+			if args.is_empty() or not args[0] is String:
+				notice("Could not read the selected file.")
+				return
+			var path := "user://web-import-%d.json" % Time.get_ticks_usec()
+			var file := FileAccess.open(path, FileAccess.WRITE)
+			if file == null:
+				notice("Could not read the selected file.")
+				return
+			file.store_string(args[0])
+			file.close()
+			callback.call(path)
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path)))
+		JavaScriptBridge.get_interface("window").set("pseudoGodImportCallback", _web_file_callback)
+		JavaScriptBridge.eval("""
+			(() => {
+				const input = document.createElement('input');
+				input.type = 'file';
+				input.accept = '.json,application/json';
+				input.onchange = async () => {
+					if (input.files.length) {
+						try { window.pseudoGodImportCallback(await input.files[0].text()); }
+						catch (_) { window.pseudoGodImportCallback(null); }
+					}
+				};
+				input.click();
+			})();
+		""", true)
+		return
 	var dialog := FileDialog.new()
 	dialog.title = title
 	dialog.access = FileDialog.ACCESS_FILESYSTEM
@@ -663,13 +705,14 @@ func _title_menu() -> void:
 	load_button.add_theme_font_size_override("font_size", 20)
 	load_button.custom_minimum_size.y = 33
 	tools.add_child(load_button)
-	var recorder_button := _menu_button("Recorder", recorder.open)
-	recorder_button.text = "Recorder"
-	recorder_button.add_theme_font_size_override("font_size", 20)
-	recorder_button.custom_minimum_size.y = 33
-	tools.add_child(recorder_button)
+	if not OS.has_feature("web"):
+		var recorder_button := _menu_button("Recorder", recorder.open)
+		recorder_button.text = "Recorder"
+		recorder_button.add_theme_font_size_override("font_size", 20)
+		recorder_button.custom_minimum_size.y = 33
+		tools.add_child(recorder_button)
 	menu.add_child(tools)
-	var caption := ui.label("WASD  Move     •     Wheel  Zoom     •     R  Recorder", 16, UiFactory.MUTED)
+	var caption := ui.label("WASD  Move     •     Wheel  Zoom" + ("" if OS.has_feature("web") else "     •     R  Recorder"), 16, UiFactory.MUTED)
 	ui.dock(modal, caption, Control.PRESET_BOTTOM_LEFT, 66, 28)
 
 

@@ -28,6 +28,22 @@ Open the recorder from the main menu or press **R**. It exports PNG stills and M
 
 MP4 recording requires FFmpeg with the `libx264` and AAC encoders. Install FFmpeg on `PATH` or set `FFMPEG_PATH` to its executable before starting the game. On Windows, the recorder also detects FFmpeg installed by `imageio-ffmpeg` in the user's Python directory. The game first captures temporary AVI files alongside the requested output, then encodes them to MP4; if encoding fails, the temporary recordings remain there so they can be recovered.
 
+## Web version
+
+The `web/` React/Vite app hosts a Godot Web export. Install the Godot 4.8 export templates, create `web/public/game/`, and export the `Web` preset to `web/public/game/index.html`. From the repository root:
+
+```sh
+mkdir -p web/public/game
+godot --headless --path . --export-release Web web/public/game/index.html
+cd web
+npm ci
+npm run dev
+```
+
+For a production build, run `npm run build` in `web/` and deploy its `dist/` directory to a static host. Re-export the Godot game before building whenever the game changes. Set `VITE_BASE` to the deployment path (for example `/pseudo-god/`) when hosting under a subdirectory. Vite's development and preview servers provide cross-origin isolation headers; configure these headers on the production host if you enable threaded Web exports.
+
+The browser build runs the simulation through the browser's JavaScript engine. Saves use browser storage, and save/map files use browser uploads and downloads. Recording is available in desktop builds only. Browser support and performance depend on WebGL 2 and the user's device.
+
 ## Verification and export
 
 ```sh
