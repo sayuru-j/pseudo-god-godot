@@ -134,6 +134,31 @@ func run(game: Node) -> void:
 	_check(validated.has("map") and validated.map.tiles[8][8] == "grass", "Validate map and timeline files")
 	var undone: Dictionary = game.call_sim("editor.undo")
 	_check(undone.map.tiles[8][8] == "sea" and undone.redo, "Undo map stroke")
+	game.show_title()
+	var recorder_button: Button
+	for node in game.modal.find_children("*", "Button", true, false):
+		if node.text == "Recorder":
+			recorder_button = node
+			break
+	_check(recorder_button != null, "Show Recorder in the main menu")
+	if recorder_button:
+		recorder_button.pressed.emit()
+		_check(game.screen == "recorder", "Open recorder from the main menu")
+		game.recorder._close()
+	var record_key := InputEventKey.new()
+	record_key.keycode = KEY_R
+	record_key.physical_keycode = KEY_R
+	record_key.pressed = true
+	_check(game._shortcut(record_key) and game.screen == "recorder", "Open recorder with R")
+	game.recorder._close()
+	game.recorder.active = true
+	game.recorder._stopped = false
+	game._opening_scene = true
+	game._input(record_key)
+	_check(game.recorder._stopped, "Stop an active recording with R during a scene")
+	game.recorder.active = false
+	game.recorder._stopped = false
+	game._opening_scene = false
 	var image := Image.create_empty(32, 32, false, Image.FORMAT_RGB8)
 	image.fill(Color("759b43"))
 	var writer := AviWriter.new()

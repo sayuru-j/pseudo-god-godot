@@ -156,6 +156,8 @@ func _capture_take(path: String, kind: int, extent: Vector2i, fps: int, rate: fl
 	open()
 	if _frame > 0 and not _record_error:
 		game.notice("Saved %d frames in %d MP4 part%s." % [_frame, _part, "" if _part == 1 else "s"])
+	elif _stopped and _frame == 0 and not _record_error:
+		game.notice("Recording stopped before the first frame.")
 
 
 func _prepare_view(extent: Vector2i) -> void:
@@ -278,6 +280,8 @@ func _finish_part() -> void:
 		_writer = null
 		if frames > 0:
 			_recordings.append({"input": _capture_path, "output": _output_path})
+		elif not _capture_path.is_empty() and FileAccess.file_exists(_capture_path):
+			DirAccess.remove_absolute(_capture_path)
 
 
 func _encode_recordings() -> void:

@@ -654,6 +654,11 @@ func _title_menu() -> void:
 	load_button.add_theme_font_size_override("font_size", 20)
 	load_button.custom_minimum_size.y = 33
 	tools.add_child(load_button)
+	var recorder_button := _menu_button("Recorder", recorder.open)
+	recorder_button.text = "Recorder"
+	recorder_button.add_theme_font_size_override("font_size", 20)
+	recorder_button.custom_minimum_size.y = 33
+	tools.add_child(recorder_button)
 	menu.add_child(tools)
 	var caption := ui.label("WASD  Move     •     Wheel  Zoom     •     R  Recorder", 16, UiFactory.MUTED)
 	ui.dock(modal, caption, Control.PRESET_BOTTOM_LEFT, 66, 28)
@@ -891,6 +896,10 @@ func _text_is_focused() -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and not event.ctrl_pressed and not event.alt_pressed and not event.meta_pressed and (event.physical_keycode == KEY_R or event.keycode == KEY_R) and recorder.active:
+		recorder.stop()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F11:
 		change_setting("fullscreen", not settings.fullscreen)
 		get_viewport().set_input_as_handled()
@@ -961,7 +970,10 @@ func _shortcut(event: InputEventKey) -> bool:
 	if _text_is_focused():
 		return false
 	if event.physical_keycode == KEY_R and not event.ctrl_pressed:
-		if mode != "editor" and not recorder.active:
+		if recorder.active:
+			recorder.stop()
+			return true
+		if mode != "editor":
 			recorder.open()
 			return true
 	if not screen.is_empty():
