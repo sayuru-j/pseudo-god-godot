@@ -922,9 +922,10 @@ func show_horizon_island() -> void:
 		_horizon_island.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_horizon_island)
 	var direction := Vector3(-sin(deg_to_rad(165.0)), 0.0, -cos(deg_to_rad(165.0)))
-	_horizon_island.position = avatar.position + direction * 95.0
+	_horizon_island.position = avatar.position + direction * 160.0
 	_horizon_island.position.y = WATER_Y
 	_horizon_island.rotation.y = atan2(direction.x, direction.z)
+	_horizon_island.scale = Vector3(4.0, 2.4, 2.0)
 	_horizon_island.show()
 	follow = false
 	orbit = false
@@ -1019,22 +1020,54 @@ func _set_weather(hours: float, natural_rain: bool) -> void:
 	sun.light_energy = _sun_energy + _pending_flash * 0.9
 
 
+func _lightning_segment(parent: Node3D, start: Vector3, end: Vector3, radius: float, material: Material) -> void:
+	var beam := MeshInstance3D.new()
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = radius * 0.6
+	cylinder.bottom_radius = radius
+	cylinder.height = start.distance_to(end)
+	cylinder.radial_segments = 6
+	beam.mesh = cylinder
+	beam.material_override = material
+	beam.position = (start + end) * 0.5
+	beam.basis = Basis(Quaternion(Vector3.UP, (end - start).normalized()))
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(beam)
+
+
 func flash(tile: Vector2i) -> void:
 	_pending_flash = 1.0
-	if tile.x < 0:
+	if tile.x < 0 or tile.y < 0 or tile.x >= world_size or tile.y >= world_size:
 		return
-	var bolt := MeshInstance3D.new()
-	var mesh := ImmediateMesh.new()
-	mesh.surface_begin(Mesh.PRIMITIVE_LINES, _overlay_material(Color("fff4cf")))
-	var point := tile_position(tile.x, tile.y)
-	for i in range(7):
-		mesh.surface_add_vertex(point)
-		point += Vector3((_noise(tile.x, tile.y, i) - 0.5) * 1.5, 1.28, 0.12)
-		mesh.surface_add_vertex(point)
-	mesh.surface_end()
-	bolt.mesh = mesh
+	var bolt := Node3D.new()
+	bolt.name = "Lightning"
 	add_child(bolt)
-	get_tree().create_timer(0.22).timeout.connect(bolt.queue_free)
+	var core := StandardMaterial3D.new()
+	core.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	core.albedo_color = Color("fff8e3")
+	core.emission_enabled = true
+	core.emission = Color("d8e6ff")
+	core.emission_energy_multiplier = 3.0
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow.albedo_color = Color(0.55, 0.72, 1.0, 0.32)
+	var point := tile_position(tile.x, tile.y)
+	for i in range(12):
+		var next := point + Vector3((_noise(tile.x, tile.y, i) - 0.5) * 2.0, 2.2, (_noise(tile.y, tile.x, i + 31) - 0.5) * 1.4)
+		_lightning_segment(bolt, point, next, 0.16, glow)
+		_lightning_segment(bolt, point, next, 0.055, core)
+		if i in [5, 8]:
+			var fork := next + Vector3((_noise(tile.x, tile.y, i + 70) - 0.5) * 5.0, 3.0, 1.5)
+			_lightning_segment(bolt, next, fork, 0.035, core)
+		point = next
+	var impact := OmniLight3D.new()
+	impact.position = tile_position(tile.x, tile.y) + Vector3.UP * 2.0
+	impact.light_color = Color("dceaff")
+	impact.light_energy = 5.0
+	impact.omni_range = 16.0
+	bolt.add_child(impact)
+	get_tree().create_timer(0.35).timeout.connect(bolt.queue_free)
 
 
 func _update_overlay(state: Dictionary) -> void:

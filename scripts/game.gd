@@ -64,6 +64,7 @@ var _opening_scene := false
 var _opening_lines_finished := 0
 var _fullscreen_toggle: CheckButton
 var presentation_rate := 1.0
+var _storm_strike_delay := -1.0
 
 
 func _ready() -> void:
@@ -222,6 +223,7 @@ func start_session(options: Dictionary, keep_view := false, introduce := false) 
 	_opening_scene = mode == "story" and options.get("id", "") == "episode-1" and not options.has("save")
 	_opening_lines_finished = 0
 	island.lock_avatar_position = _opening_scene
+	_storm_strike_delay = -1.0
 	launch = options.duplicate(true)
 	launch.erase("save")
 	launch.erase("manual")
@@ -383,9 +385,42 @@ func advance(dt: float, rate: float, allow_dialogue := true, save_automatically 
 					if not _dialogue_queue.is_empty():
 						_minute_acc = 0.0
 	island.update_view(state, scaled_dt, not time_paused or recorder.active or not _dialogue.is_empty())
+	if not time_paused and not _scene_presentation and _dialogue.is_empty() and _dialogue_queue.is_empty() and state.alive and not state.ended:
+		_update_storm_strikes(scaled_dt)
 	if save_automatically and state.alive and floori(float(state.hours)) != _autosave_hour:
 		_autosave_hour = floori(float(state.hours))
 		write_autosave()
+
+
+func _update_storm_strikes(dt: float) -> void:
+	var weather := str(settings.weather)
+	var storming: bool = weather in ["thunder", "storm"] or (weather == "auto" and state.get("rain", false))
+	if not storming:
+		_storm_strike_delay = -1.0
+		return
+	if _storm_strike_delay < 0.0:
+		_storm_strike_delay = randf_range(4.0, 8.0)
+	_storm_strike_delay -= dt
+	if _storm_strike_delay > 0.0:
+		return
+	_storm_strike_delay = randf_range(18.0, 40.0)
+	var nearby: Array[Vector2i] = []
+	var visible: Array[Vector2i] = []
+	var center := Vector2i(int(state.tileX), int(state.tileY))
+	var view_rect: Rect2 = island.camera.get_viewport().get_visible_rect()
+	for y in range(maxi(0, center.y - 25), mini(island.world_size, center.y + 26)):
+		for x in range(maxi(0, center.x - 25), mini(island.world_size, center.x + 26)):
+			var tile := Vector2i(x, y)
+			if island.tile_code(x, y) != 5 or tile == center or tile == Vector2i(int(state.fromX), int(state.fromY)):
+				continue
+			nearby.append(tile)
+			var position: Vector3 = island.tile_position(x, y) + Vector3.UP * 4.0
+			if not island.camera.is_position_behind(position) and view_rect.has_point(island.camera.unproject_position(position)):
+				visible.append(tile)
+	var candidates := visible if not visible.is_empty() else nearby
+	if not candidates.is_empty():
+		var target: Vector2i = candidates[randi_range(0, candidates.size() - 1)]
+		apply_reply(call_sim("stormStrike", {"x": target.x, "y": target.y}))
 
 
 func _manual_step(dt: float, rate: float) -> void:
@@ -860,7 +895,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
-		if mode == "manual" and screen.is_empty() and not _text_is_focused():
+		if mode in ["manual", "adventure", "story"] and screen.is_empty() and not _text_is_focused():
 			island.follow = true
 			get_viewport().set_input_as_handled()
 

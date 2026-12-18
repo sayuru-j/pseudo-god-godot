@@ -23,6 +23,14 @@ func run(game: Node) -> void:
 	var restored: Dictionary = game.call_sim("snapshot")
 	_check(restored.state.clock == first.state.clock and restored.state.x == first.state.x, "Restore Adventure save")
 	_check(game.start_session({"mode": "manual"}), "Enter Manual Play through the game scene")
+	var prior_weather: String = game.settings.weather
+	game.settings.weather = "thunder"
+	game._storm_strike_delay = 0.0
+	game._update_storm_strikes(0.01)
+	var bolt: Node = game.island.get_node_or_null("Lightning")
+	_check(bolt != null and bolt.get_child_count() > 10 and game.chronicle.any(func(event: Dictionary): return event.kind == "lightning"), "Thunderstorm strikes a tree and displays a lightning bolt")
+	game.settings.weather = prior_weather
+	game._storm_strike_delay = -1.0
 	var x: float = game.state.x
 	game.apply_reply(game.call_sim("manual", {"dt": 0.1, "x": -1.0, "y": 0.0, "sprint": true}))
 	_check(game.state.x < x and game.state.sprint, "Manual movement and sprint")
@@ -113,6 +121,7 @@ func run(game: Node) -> void:
 	var screen_point: Vector2 = camera.unproject_position(distant.global_position + Vector3.UP * 2.0)
 	var viewport_size: Vector2 = camera.get_viewport().get_visible_rect().size
 	_check(distant.visible and not camera.is_position_behind(distant.global_position) and Rect2(Vector2.ZERO, viewport_size).has_point(screen_point), "Reveal the distant island in the final camera view")
+	_check(distant.mesh.get_aabb().size.x * distant.scale.x > 100.0, "Make the distant island a large landmass")
 	game.island.hide_horizon_island()
 	_check(not distant.visible, "Hide the distant island after the story")
 	await game.get_tree().create_timer(0.1).timeout

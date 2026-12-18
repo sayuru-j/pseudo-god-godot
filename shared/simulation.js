@@ -6551,6 +6551,12 @@
 				addEvents(strike.events);
 				return result();
 			}
+			case "stormStrike": {
+				const strike = applyGodStrike(sim, payload);
+				tilesDirty = strike.tilesDirty;
+				addEvents(strike.events.map((event) => ({ ...event, kind: "lightning", message: "Lightning struck a tree." })));
+				return result();
+			}
 			case "chat": return { reply: replyToGod(payload.text, {
 				...sim.man.stats,
 				alive: sim.man.alive,

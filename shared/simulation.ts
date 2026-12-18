@@ -171,6 +171,12 @@ function dispatch(action: string, payload: any) {
       addEvents(strike.events);
       return result();
     }
+    case 'stormStrike': {
+      const strike = applyGodStrike(sim, payload);
+      tilesDirty = strike.tilesDirty;
+      addEvents(strike.events.map(event => ({ ...event, kind: 'lightning' as const, message: 'Lightning struck a tree.' })));
+      return result();
+    }
     case 'chat': return { reply: replyToGod(payload.text, {
       ...sim.man.stats, alive: sim.man.alive, action: sim.man.action,
       isSick: sim.man.isSick, isConfused: sim.brain.isConfused,
