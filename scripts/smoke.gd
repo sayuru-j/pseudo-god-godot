@@ -153,9 +153,17 @@ func run(game: Node) -> void:
 	game.recorder._close()
 	game.recorder.active = true
 	game.recorder._stopped = false
+	game.recorder._frame = 123
+	game.recorder._part = 1
+	game.recorder._show_recording_controls("test.mp4", Vector2i(1280, 720), 30, 2.0)
 	game._opening_scene = true
 	game._input(record_key)
-	_check(game.recorder._stopped, "Stop an active recording with R during a scene")
+	_check(not game.recorder._stopped and not game.recorder._controls.visible, "Hide recording controls with R without stopping")
+	game._input(record_key)
+	_check(game.recorder._controls.visible and game.recorder._record_stats.text.contains("123 frames"), "Show live recording stats with R during a scene")
+	game.recorder._stop_button.pressed.emit()
+	_check(game.recorder._stopped, "Stop recording with the controls button")
+	game.recorder._hide_recording_controls()
 	game.recorder.active = false
 	game.recorder._stopped = false
 	game._opening_scene = false

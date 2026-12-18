@@ -24,7 +24,7 @@ The Weather panel previews dawn, daylight, sunset, and moonlight. Choose **Live 
 
 Continue reads the local autosave. The pause menu exports save JSON, and the title menu imports both Godot saves and browser Adventure checkpoints. Godot stores settings and autosaves in the platform's Godot `user://` directory.
 
-Open the recorder from the main menu or press **R**. It exports PNG stills and MP4 video with H.264 encoding. Full Game includes the HUD and AAC stereo game audio. Scene Only renders from a dedicated 3D viewport at the selected resolution without audio. A.I. day ranges replay from the start, and long recordings split into numbered files. Press **R** or **Esc** to stop a recording and save its completed frames.
+Open the recorder from the main menu or press **R**. It exports PNG stills and MP4 video with H.264 encoding. Full Game includes the HUD and AAC stereo game audio. Scene Only renders from a dedicated 3D viewport at the selected resolution without audio. A.I. day ranges replay from the start, and long recordings split into numbered files. During recording, press **R** to show or hide the live stats and **Stop Recording** button. The button or **Esc** stops recording and saves its completed frames.
 
 MP4 recording requires FFmpeg with the `libx264` and AAC encoders. Install FFmpeg on `PATH` or set `FFMPEG_PATH` to its executable before starting the game. On Windows, the recorder also detects FFmpeg installed by `imageio-ffmpeg` in the user's Python directory. The game first captures temporary AVI files alongside the requested output, then encodes them to MP4; if encoding fails, the temporary recordings remain there so they can be recovered.
 

@@ -34,10 +34,71 @@ var _capture_tag := ""
 var _capture_path := ""
 var _output_path := ""
 var _record_error := false
+var _recording := false
+var _controls: CanvasLayer
+var _record_stats: Label
+var _stop_button: Button
+var _record_fps := 0
+var _record_extent := Vector2i.ZERO
+var _record_rate := 1.0
+var _record_target := ""
 
 
 func setup(host: Node) -> void:
 	game = host
+
+
+func toggle_controls() -> void:
+	if _recording and is_instance_valid(_controls):
+		_controls.visible = not _controls.visible
+
+
+func _show_recording_controls(path: String, extent: Vector2i, fps: int, rate: float) -> void:
+	_recording = true
+	_record_target = path.get_file()
+	_record_extent = extent
+	_record_fps = fps
+	_record_rate = rate
+	_controls = CanvasLayer.new()
+	_controls.layer = 100
+	add_child(_controls)
+	var root := Control.new()
+	root.theme = game.ui.theme
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_controls.add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var content: VBoxContainer = game.ui.column(8)
+	content.custom_minimum_size.x = 270
+	content.add_child(game.ui.label("Recording", 25))
+	_record_stats = game.ui.label("", 18)
+	content.add_child(_record_stats)
+	_stop_button = game.ui.button("Stop Recording", stop)
+	content.add_child(_stop_button)
+	content.add_child(game.ui.button("Hide (R)", toggle_controls))
+	game.ui.dock(root, game.ui.panel(content, 14), Control.PRESET_TOP_RIGHT, 18, 18)
+	_update_recording_stats()
+
+
+func _update_recording_stats() -> void:
+	if not _recording or not is_instance_valid(_record_stats):
+		return
+	var elapsed := float(_frame) / maxf(1, _record_fps)
+	_record_stats.text = "%s\n%02d:%02d  ·  %d frames  ·  Part %d\n%d × %d  ·  %d fps  ·  %.1f× speed" % [
+		_record_target, floori(elapsed / 60.0), floori(fmod(elapsed, 60.0)), _frame, maxi(1, _part),
+		_record_extent.x, _record_extent.y, _record_fps, _record_rate]
+
+
+func _process(_dt: float) -> void:
+	_update_recording_stats()
+
+
+func _hide_recording_controls() -> void:
+	_recording = false
+	if is_instance_valid(_controls):
+		_controls.queue_free()
+	_controls = null
+	_record_stats = null
+	_stop_button = null
 
 
 func open() -> void:
@@ -189,6 +250,7 @@ func _image(full: bool) -> Image:
 
 
 func _record(path: String, full: bool, extent: Vector2i, fps: int, rate: float, seconds: int, to_day: int) -> void:
+	_show_recording_controls(path, extent, fps, rate)
 	var sample_rate := roundi(AudioServer.get_mix_rate()) if full else 0
 	if full:
 		_capture = AudioEffectCapture.new()
@@ -247,6 +309,7 @@ func _record(path: String, full: bool, extent: Vector2i, fps: int, rate: float, 
 			break
 		if to_day > 0 and (float(game.state.hours) + 0.000001 >= end_hour or not game.state.alive or game.state.ended):
 			break
+	_hide_recording_controls()
 	_finish_part()
 	_remove_audio_capture()
 	if not _recordings.is_empty():
@@ -335,8 +398,12 @@ func _remove_audio_capture() -> void:
 
 func stop() -> void:
 	_stopped = true
+	if is_instance_valid(_stop_button):
+		_stop_button.disabled = true
+		_stop_button.text = "Finishing…"
 
 
 func _exit_tree() -> void:
+	_hide_recording_controls()
 	_finish_part()
 	_remove_audio_capture()

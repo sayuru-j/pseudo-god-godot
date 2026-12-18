@@ -897,7 +897,7 @@ func _text_is_focused() -> bool:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and not event.ctrl_pressed and not event.alt_pressed and not event.meta_pressed and (event.physical_keycode == KEY_R or event.keycode == KEY_R) and recorder.active:
-		recorder.stop()
+		recorder.toggle_controls()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F11:
@@ -971,7 +971,7 @@ func _shortcut(event: InputEventKey) -> bool:
 		return false
 	if event.physical_keycode == KEY_R and not event.ctrl_pressed:
 		if recorder.active:
-			recorder.stop()
+			recorder.toggle_controls()
 			return true
 		if mode != "editor":
 			recorder.open()
