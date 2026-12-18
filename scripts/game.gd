@@ -574,6 +574,7 @@ func _clock_at(hours: float) -> String:
 
 func notice(text: String, duration := 3.5) -> void:
 	_system_status.text = text
+	root_ui.move_child(_system_status, -1)
 	_system_status.show()
 	_system_status.reset_size()
 	_system_status.position = Vector2((root_ui.size.x - _system_status.size.x) * 0.5, root_ui.size.y - 68.0)

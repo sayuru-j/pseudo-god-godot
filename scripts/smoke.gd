@@ -1,6 +1,7 @@
 extends RefCounted
 
 const AviWriter = preload("res://scripts/avi_writer.gd")
+const Mp4Encoder = preload("res://scripts/mp4_encoder.gd")
 
 var _failed := false
 
@@ -147,7 +148,33 @@ func run(game: Node) -> void:
 		var file := FileAccess.open(path, FileAccess.READ)
 		_check(file.get_buffer(4).get_string_from_ascii() == "RIFF", "Finalize cinematic container")
 		file.close()
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+		var ffmpeg: String = Mp4Encoder.find_ffmpeg()
+		if not ffmpeg.is_empty():
+			var input := ProjectSettings.globalize_path(path)
+			var output := input.get_basename() + ".mp4"
+			game.recorder._ffmpeg = ffmpeg
+			game.recorder._capture_tag = str(Time.get_ticks_usec())
+			game.recorder._record_error = false
+			game.recorder._recordings.clear()
+			game.recorder._recordings.append({"input": input, "output": output})
+			await game.recorder._encode_recordings()
+			var encoded: bool = not game.recorder._record_error and FileAccess.file_exists(output)
+			var details: Array = []
+			if encoded:
+				OS.execute(ffmpeg, PackedStringArray(["-hide_banner", "-i", output]), details, true)
+			var info := "" if details.is_empty() else str(details[0]).to_lower()
+			_check(encoded and info.contains("h264") and info.contains("aac") and not FileAccess.file_exists(input), "Encode MP4 with H.264 video and AAC audio")
+			if FileAccess.file_exists(output): DirAccess.remove_absolute(output)
+			var silent_writer := AviWriter.new()
+			if silent_writer.open(input, 32, 32, 24):
+				silent_writer.add_frame(image.save_jpg_to_buffer(), PackedByteArray())
+				silent_writer.finish()
+				var silent_result: Dictionary = Mp4Encoder.encode(ffmpeg, input, output)
+				_check(silent_result.ok, "Encode a Scene Only MP4 without an audio track")
+				if FileAccess.file_exists(output): DirAccess.remove_absolute(output)
+		else:
+			print("SKIP  MP4 encoding check: FFmpeg with libx264 and AAC is not installed")
+		if FileAccess.file_exists(path): DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	if not _failed:
 		print("Godot smoke passed")
 	await game.get_tree().create_timer(0.1).timeout

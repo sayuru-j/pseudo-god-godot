@@ -1,6 +1,7 @@
 extends Node
 
 const AviWriter = preload("res://scripts/avi_writer.gd")
+const Mp4Encoder = preload("res://scripts/mp4_encoder.gd")
 const SIZES := [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]
 const FPS := [24, 30, 60]
 const TAKE_SPEEDS := [1.0, 10.0, 60.0, 120.0, 240.0]
@@ -27,6 +28,12 @@ var _samples := PackedVector2Array()
 var _sample_offset := 0
 var _view: SubViewport
 var _camera: Camera3D
+var _ffmpeg := ""
+var _recordings: Array[Dictionary] = []
+var _capture_tag := ""
+var _capture_path := ""
+var _output_path := ""
+var _record_error := false
 
 
 func setup(host: Node) -> void:
@@ -39,7 +46,7 @@ func open() -> void:
 	var content: VBoxContainer = game.make_modal("recorder", "Cinematic Recorder", 430)
 	if game.mode != "menu":
 		game.hud.hide()
-	_take_type = game.ui.option(["Still (PNG)", "Scene Only (AVI)", "Full Game (AVI)"], 0, _sync_choices)
+	_take_type = game.ui.option(["Still (PNG)", "Scene Only (MP4)", "Full Game (MP4)"], 0, _sync_choices)
 	_resolution = game.ui.option(["720p", "1080p", "1440p", "2160p"], 1, Callable())
 	_fps = game.ui.option(["24 fps", "30 fps", "60 fps"], 1, Callable())
 	_rate = game.ui.option(["1×", "10×", "60×", "120×", "240×"], 0 if game.mode == "manual" else 4, Callable())
@@ -97,7 +104,12 @@ func _choose_output() -> void:
 		game.notice("The last day must be on or after the first day.")
 		return
 	var still := _take_type.selected == 0
-	var suffix := "png" if still else "avi"
+	if not still:
+		_ffmpeg = Mp4Encoder.find_ffmpeg()
+		if _ffmpeg.is_empty():
+			game.notice("MP4 recording needs FFmpeg with H.264 and AAC. Install it on PATH or set FFMPEG_PATH.", 10.0)
+			return
+	var suffix := "png" if still else "mp4"
 	var stamp := Time.get_datetime_string_from_system().replace(":", "-")
 	game.select_file("Save recording", FileDialog.FILE_MODE_SAVE_FILE, "*.%s" % suffix, func(path: String):
 		_capture_take(path, _take_type.selected, SIZES[_resolution.selected], FPS[_fps.selected], TAKE_SPEEDS[_rate.selected], int(_seconds.value), int(_from_day.value) if _range.visible and _range.button_pressed else 0, int(_to_day.value)), "pseudo-god-%s.%s" % [stamp, suffix])
@@ -110,6 +122,9 @@ func _capture_take(path: String, kind: int, extent: Vector2i, fps: int, rate: fl
 	_stopped = false
 	_frame = 0
 	_part = 0
+	_recordings.clear()
+	_record_error = false
+	_capture_tag = str(Time.get_ticks_usec())
 	var prior_pause: bool = game.time_paused
 	var view_state := {"zoom": game.island.zoom, "heading": game.island.heading, "pitch": game.island.pitch, "focus": game.island.focus, "follow": game.island.follow, "orbit": game.island.orbit}
 	var full := kind == 2
@@ -139,8 +154,8 @@ func _capture_take(path: String, kind: int, extent: Vector2i, fps: int, rate: fl
 	game.time_paused = true if from_day > 0 else prior_pause
 	active = false
 	open()
-	if _frame > 0:
-		game.notice("Saved %d frames in %d AVI part%s." % [_frame, _part, "" if _part == 1 else "s"])
+	if _frame > 0 and not _record_error:
+		game.notice("Saved %d frames in %d MP4 part%s." % [_frame, _part, "" if _part == 1 else "s"])
 
 
 func _prepare_view(extent: Vector2i) -> void:
@@ -190,9 +205,11 @@ func _record(path: String, full: bool, extent: Vector2i, fps: int, rate: float, 
 			_finish_part()
 			_part += 1
 			_writer = AviWriter.new()
-			var output := path if _part == 1 else "%s-part-%03d.avi" % [path.get_basename(), _part]
-			if not _writer.open(output, extent.x, extent.y, fps, sample_rate):
-				game.notice("Could not write %s." % output.get_file())
+			_output_path = path if _part == 1 else "%s-part-%03d.mp4" % [path.get_basename(), _part]
+			_capture_path = "%s.capture-%s-%03d.avi" % [path.get_basename(), _capture_tag, _part]
+			if not _writer.open(_capture_path, extent.x, extent.y, fps, sample_rate):
+				_record_error = true
+				game.notice("Could not write temporary recording %s." % _capture_path.get_file(), 10.0)
 				break
 		if full:
 			while not _stopped and Time.get_ticks_usec() < started + int((_frame + 1) * dt * 1000000):
@@ -220,6 +237,8 @@ func _record(path: String, full: bool, extent: Vector2i, fps: int, rate: float, 
 			image.resize(extent.x, extent.y, Image.INTERPOLATE_LANCZOS)
 		var pcm := _audio_frame(sample_rate, fps) if full else PackedByteArray()
 		if not _writer.add_frame(image.save_jpg_to_buffer(0.87), pcm):
+			_record_error = true
+			game.notice("Could not finish recording; the temporary video was kept.", 10.0)
 			break
 		_frame += 1
 		if to_day == 0 and _frame >= total:
@@ -228,6 +247,8 @@ func _record(path: String, full: bool, extent: Vector2i, fps: int, rate: float, 
 			break
 	_finish_part()
 	_remove_audio_capture()
+	if not _recordings.is_empty():
+		await _encode_recordings()
 
 
 func _audio_frame(rate: int, fps: int) -> PackedByteArray:
@@ -252,8 +273,53 @@ func _audio_frame(rate: int, fps: int) -> PackedByteArray:
 
 func _finish_part() -> void:
 	if _writer:
+		var frames: int = _writer.frames
 		_writer.finish()
 		_writer = null
+		if frames > 0:
+			_recordings.append({"input": _capture_path, "output": _output_path})
+
+
+func _encode_recordings() -> void:
+	var content: VBoxContainer = game.make_modal("encoding", "Saving recording", 430)
+	var status: Label = game.ui.label("Encoding MP4…", 20)
+	content.add_child(status)
+	for index in range(_recordings.size()):
+		var part: Dictionary = _recordings[index]
+		status.text = "Encoding MP4 %d of %d…" % [index + 1, _recordings.size()]
+		var temporary: String = "%s.encoding-%s-%03d.mp4" % [part.output.get_basename(), _capture_tag, index + 1]
+		var thread := Thread.new()
+		var error := thread.start(Mp4Encoder.encode.bind(_ffmpeg, part.input, temporary))
+		if error != OK:
+			_record_error = true
+			game.notice("Could not start MP4 encoder. Temporary recording kept at %s" % part.input, 15.0)
+			break
+		while thread.is_alive():
+			await get_tree().process_frame
+		var result: Dictionary = thread.wait_to_finish()
+		if not result.ok or not _install_output(temporary, part.output):
+			_record_error = true
+			if FileAccess.file_exists(temporary):
+				DirAccess.remove_absolute(temporary)
+			push_error("MP4 encoding failed: %s" % result.error)
+			game.notice("MP4 encoding failed. Temporary recording kept at %s" % part.input, 15.0)
+			break
+		DirAccess.remove_absolute(part.input)
+	game.close_modal()
+
+
+func _install_output(temporary: String, output: String) -> bool:
+	var backup := "%s.backup-%s" % [output, _capture_tag]
+	var existed := FileAccess.file_exists(output)
+	if existed and DirAccess.rename_absolute(output, backup) != OK:
+		return false
+	if DirAccess.rename_absolute(temporary, output) != OK:
+		if existed:
+			DirAccess.rename_absolute(backup, output)
+		return false
+	if existed:
+		DirAccess.remove_absolute(backup)
+	return true
 
 
 func _remove_audio_capture() -> void:
