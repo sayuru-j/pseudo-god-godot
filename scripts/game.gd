@@ -61,6 +61,7 @@ var _item_label_time := 0.0
 var _loading := false
 var _scene_presentation := false
 var _opening_scene := false
+var genesis_pending := false
 var _opening_lines_finished := 0
 var _fullscreen_toggle: CheckButton
 var presentation_rate := 1.0
@@ -183,6 +184,7 @@ func select_file(title: String, file_mode: int, extension: String, callback: Cal
 
 
 func show_title(load_backdrop := false) -> void:
+	genesis_pending = false
 	if mode != "menu" and mode != "editor":
 		write_autosave()
 	mode = "menu"
@@ -217,6 +219,7 @@ func start_session(options: Dictionary, keep_view := false, introduce := false) 
 	if response.has("error"):
 		return false
 	_cancel_dialogue()
+	genesis_pending = false
 	island.hide_horizon_island()
 	close_modal()
 	mode = String(options.mode)
@@ -350,6 +353,12 @@ func _process(dt: float) -> void:
 
 
 func advance(dt: float, rate: float, allow_dialogue := true, save_automatically := false) -> void:
+	if genesis_pending:
+		presentation_rate = 1.0
+		audio.set_speed(1.0)
+		island.weather_rain.speed_scale = 0.0
+		island.update_view(state, 0.0, false)
+		return
 	presentation_rate = maxf(rate, 0.0)
 	audio.set_speed(presentation_rate)
 	island.weather_rain.speed_scale = presentation_rate
@@ -556,7 +565,7 @@ func _cancel_dialogue() -> void:
 
 
 func _sync_scene_presentation() -> void:
-	var active := screen == "genesis" or _opening_scene or (mode == "story" and (not _dialogue.is_empty() or not _dialogue_queue.is_empty()))
+	var active := genesis_pending or _opening_scene or (mode == "story" and (not _dialogue.is_empty() or not _dialogue_queue.is_empty()))
 	if active == _scene_presentation:
 		return
 	_scene_presentation = active
@@ -795,7 +804,11 @@ func show_pause() -> void:
 	content.add_child(_menu_button("Go to Main Menu", show_title))
 
 
-func _show_genesis() -> void:
+func _show_genesis(play_voice := true) -> void:
+	genesis_pending = true
+	presentation_rate = 1.0
+	audio.set_speed(1.0)
+	island.weather_rain.speed_scale = 0.0
 	var content := make_modal("genesis", "Genesis", 510)
 	var line := ui.label(str(genesis.get("line", "")), 26, UiFactory.PARCHMENT, true)
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -806,8 +819,15 @@ func _show_genesis() -> void:
 			row.add_child(ui.image(str(item.icon).trim_prefix("ui/"), Vector2(36, 36)))
 		row.add_child(ui.label("%s   %s" % [item.label, item.desc], 19))
 		content.add_child(row)
-	content.add_child(_menu_option("Begin", func(): audio.voice.stop(); close_modal()))
-	audio.talk(str(genesis.get("audio", "")))
+	content.add_child(_menu_option("Begin", _begin_genesis))
+	if play_voice:
+		audio.talk(str(genesis.get("audio", "")))
+
+
+func _begin_genesis() -> void:
+	genesis_pending = false
+	audio.voice.stop()
+	close_modal()
 
 
 func _save_envelope() -> Dictionary:
@@ -957,6 +977,8 @@ func _shortcut(event: InputEventKey) -> bool:
 	if event.keycode == KEY_ESCAPE:
 		if recorder.active:
 			recorder.stop()
+		elif screen == "genesis":
+			return true
 		elif screen == "title":
 			return false
 		elif not screen.is_empty():

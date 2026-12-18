@@ -26,6 +26,7 @@ var _capture: AudioEffectCapture
 var _audio_slot := -1
 var _samples := PackedVector2Array()
 var _sample_offset := 0
+var _audio_skip_samples := 0
 var _view: SubViewport
 var _camera: Camera3D
 var _ffmpeg := ""
@@ -153,7 +154,8 @@ func _sync_choices(_index := 0) -> void:
 
 
 func _close() -> void:
-	if game.mode == "menu": game._title_menu()
+	if game.genesis_pending: game._show_genesis(false)
+	elif game.mode == "menu": game._title_menu()
 	else: game.close_modal()
 
 
@@ -190,12 +192,22 @@ func _capture_take(path: String, kind: int, extent: Vector2i, fps: int, rate: fl
 	var view_state := {"zoom": game.island.zoom, "heading": game.island.heading, "pitch": game.island.pitch, "focus": game.island.focus, "follow": game.island.follow, "orbit": game.island.orbit}
 	var full := kind == 2
 	game.close_modal()
-	if from_day > 0:
+	if from_day > 1 and game.genesis_pending:
+		game._show_genesis(false)
+		while game.genesis_pending and not _stopped:
+			await get_tree().process_frame
+		if _stopped:
+			active = false
+			open()
+			return
+	if from_day > 0 and not game.genesis_pending:
 		game.start_session(game.launch, true)
 		game.seek_to((from_day - 1) * 24.0)
 	if game.mode == "menu" and full:
 		game._title_menu()
-	game.layer.visible = full
+	elif game.genesis_pending:
+		game._show_genesis(false)
+	game.layer.visible = full or game.genesis_pending
 	if not full:
 		_prepare_view(extent)
 	if kind == 0:
@@ -254,36 +266,35 @@ func _record(path: String, full: bool, extent: Vector2i, fps: int, rate: float, 
 	var sample_rate := roundi(AudioServer.get_mix_rate()) if full else 0
 	if full:
 		_capture = AudioEffectCapture.new()
-		_capture.buffer_length = 1.5
+		_capture.buffer_length = 10.0
 		_audio_slot = AudioServer.get_bus_effect_count(0)
 		AudioServer.add_bus_effect(0, _capture)
 	_samples.clear()
 	_sample_offset = 0
+	_audio_skip_samples = 0
 	var end_hour := to_day * 24.0
 	var per_part := 18000 if extent.y <= 1080 else (10000 if extent.y <= 1440 else 6000)
 	var total := seconds * fps
 	var dt := 1.0 / fps
+	if full:
+		_capture.clear_buffer()
 	var started := Time.get_ticks_usec()
+	var last_advance := started
+	var previous_jpeg := PackedByteArray()
 	while not _stopped:
-		if _writer == null or _writer.position() >= PART_LIMIT or _writer.frames >= per_part:
-			_finish_part()
-			_part += 1
-			_writer = AviWriter.new()
-			_output_path = path if _part == 1 else "%s-part-%03d.mp4" % [path.get_basename(), _part]
-			_capture_path = "%s.capture-%s-%03d.avi" % [path.get_basename(), _capture_tag, _part]
-			if not _writer.open(_capture_path, extent.x, extent.y, fps, sample_rate):
-				_record_error = true
-				game.notice("Could not write temporary recording %s." % _capture_path.get_file(), 10.0)
-				break
 		if full:
 			while not _stopped and Time.get_ticks_usec() < started + int((_frame + 1) * dt * 1000000):
 				await get_tree().process_frame
 		if _stopped:
 			break
+		var now := Time.get_ticks_usec()
+		var previous_frames := floori(float(now - started) * fps / 1000000.0) if full else _frame
+		var simulation_dt := float(now - last_advance) / 1000000.0 if full else dt
+		last_advance = now
 		var simulation_rate := rate
 		if to_day > 0:
-			simulation_rate = minf(simulation_rate, maxf(0.0, end_hour - float(game.state.hours)) * 60.0 / dt)
-		game.advance(dt, simulation_rate, true)
+			simulation_rate = minf(simulation_rate, maxf(0.0, end_hour - float(game.state.hours)) * 60.0 / maxf(simulation_dt, 0.000001))
+		game.advance(simulation_dt, simulation_rate, true)
 		game._sync_scene_presentation()
 		game.audio.update_conditions(float(game.state.hours), game.island.weather_rain.emitting, false)
 		if full and game.hud.visible:
@@ -299,12 +310,33 @@ func _record(path: String, full: bool, extent: Vector2i, fps: int, rate: float, 
 			break
 		if image.get_size() != extent:
 			image.resize(extent.x, extent.y, Image.INTERPOLATE_LANCZOS)
-		var pcm := _audio_frame(sample_rate, fps) if full else PackedByteArray()
-		if not _writer.add_frame(image.save_jpg_to_buffer(0.87), pcm):
-			_record_error = true
-			game.notice("Could not finish recording; the temporary video was kept.", 10.0)
+		var jpeg := image.save_jpg_to_buffer(0.87)
+		# Audio is mixed in real time. Duplicate the most recent picture for
+		# missed frame intervals so the video timeline remains in step with it.
+		var target_frames := maxi(_frame + 1, floori(float(Time.get_ticks_usec() - started) * fps / 1000000.0)) if full else _frame + 1
+		if to_day == 0:
+			target_frames = mini(target_frames, total)
+		while _frame < target_frames and not _stopped:
+			if _writer == null or _writer.position() >= PART_LIMIT or _writer.frames >= per_part:
+				_finish_part()
+				_part += 1
+				_writer = AviWriter.new()
+				_output_path = path if _part == 1 else "%s-part-%03d.mp4" % [path.get_basename(), _part]
+				_capture_path = "%s.capture-%s-%03d.avi" % [path.get_basename(), _capture_tag, _part]
+				if not _writer.open(_capture_path, extent.x, extent.y, fps, sample_rate):
+					_record_error = true
+					game.notice("Could not write temporary recording %s." % _capture_path.get_file(), 10.0)
+					break
+			var pcm: PackedByteArray = await _audio_frame(sample_rate, fps) if full else PackedByteArray()
+			var frame_image := previous_jpeg if full and not previous_jpeg.is_empty() and _frame < previous_frames else jpeg
+			if not _writer.add_frame(frame_image, pcm):
+				_record_error = true
+				game.notice("Could not finish recording; the temporary video was kept.", 10.0)
+				break
+			_frame += 1
+		previous_jpeg = jpeg
+		if _record_error:
 			break
-		_frame += 1
 		if to_day == 0 and _frame >= total:
 			break
 		if to_day > 0 and (float(game.state.hours) + 0.000001 >= end_hour or not game.state.alive or game.state.ended):
@@ -317,12 +349,22 @@ func _record(path: String, full: bool, extent: Vector2i, fps: int, rate: float, 
 
 
 func _audio_frame(rate: int, fps: int) -> PackedByteArray:
-	var available := _capture.get_frames_available()
-	if available > 0:
-		_samples.append_array(_capture.get_buffer(available))
 	var count := floori(float((_frame + 1) * rate) / fps) - floori(float(_frame * rate) / fps)
+	var deadline := Time.get_ticks_usec() + 200000
+	while true:
+		var available := _capture.get_frames_available()
+		if available > 0:
+			_samples.append_array(_capture.get_buffer(available))
+		if _audio_skip_samples > 0:
+			var skip := mini(_audio_skip_samples, _samples.size() - _sample_offset)
+			_sample_offset += skip
+			_audio_skip_samples -= skip
+		if _samples.size() - _sample_offset >= count or Time.get_ticks_usec() >= deadline or _stopped:
+			break
+		await get_tree().process_frame
 	var bytes := PackedByteArray()
 	bytes.resize(count * 4)
+	var written := 0
 	for i in range(count):
 		if _sample_offset >= _samples.size():
 			break
@@ -330,6 +372,8 @@ func _audio_frame(rate: int, fps: int) -> PackedByteArray:
 		_sample_offset += 1
 		bytes.encode_s16(i * 4, roundi(clampf(sample.x, -1, 1) * 32767))
 		bytes.encode_s16(i * 4 + 2, roundi(clampf(sample.y, -1, 1) * 32767))
+		written += 1
+	_audio_skip_samples += count - written
 	if _sample_offset > rate:
 		_samples = _samples.slice(_sample_offset)
 		_sample_offset = 0

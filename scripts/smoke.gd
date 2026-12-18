@@ -92,7 +92,17 @@ func run(game: Node) -> void:
 	shifted_state.x = float(shifted_state.x) + 3.0
 	game.island.update_view(shifted_state, 0.1)
 	_check(is_equal_approx(game.island.avatar.position.x, anchor.x) and is_equal_approx(game.island.avatar.position.z, anchor.z), "Keep the character anchored during the opening")
-	game.close_modal()
+	var genesis_hours: float = game.state.hours
+	var genesis_pose: float = game.island.player.current_animation_position
+	game.recorder.active = true
+	game.advance(5.0, 10.0)
+	_check(game.genesis_pending and is_equal_approx(float(game.state.hours), genesis_hours) and is_equal_approx(game.island.player.current_animation_position, genesis_pose) and game._dialogue_queue.is_empty() and is_equal_approx(game.audio.voice.pitch_scale, 1.0), "Keep the world and opening scene paused during Genesis while recording")
+	game.recorder.active = false
+	game.recorder.open()
+	game.advance(5.0, 10.0)
+	game.recorder._close()
+	_check(game.genesis_pending and game.screen == "genesis" and is_equal_approx(float(game.state.hours), genesis_hours), "Preserve Genesis when opening and closing the recorder")
+	game._begin_genesis()
 	game._sync_scene_presentation()
 	_check(game._opening_scene and not game.hud.visible, "Keep the opening scene active after Genesis")
 	game.advance(0.01, 2.0)
